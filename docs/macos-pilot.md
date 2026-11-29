@@ -69,8 +69,11 @@ mode to `600` and restart the Difqo service after updating the catalog.
 In the conversation, describe a coding request, open **Choose a project**,
 review the proposed goal, select the project, and choose **Run coding goal**.
 The local worker uses the same ChatGPT sign-in and creates a checked patch
-in an isolated workspace. Open the linked coding goal to review the patch
-and rerun the check.
+in an isolated workspace. If the coding run produces a patch and its
+original check passes, Difqo queues an independent Codex review of that
+candidate and shows the result on the same coding goal. You can inspect
+the patch and rerun its check from the goal. Rerunning the check does not
+queue another independent review.
 
 ### Connect the staging integrations
 

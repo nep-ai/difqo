@@ -66,8 +66,14 @@ reads its project catalog from its private state directory. The local UI can
 add a checkout and trusted check to that catalog. A successful save refreshes
 the project list and local worker without a restart. Coding and
 conversation turns share the installation's Codex sign-in and serialize access
-to that credential directory. Independent review and Slack conversation
-replies still use their separate implementation steps.
+to that credential directory. A successful check on a project-bound
+candidate queues an independent review of its digest-verified diff. A fresh
+Codex turn sees the goal, decision, check and patch with no repository or
+tools. Its verdict is saved on the exact coding attempt and candidate.
+Interrupted reviews retry under a bounded lease. Large or binary patches
+and reviewer failures direct the operator to manual review. This local
+review supplies evidence in Chief of Staff. GitHub publication and Slack
+conversation replies remain separate implementation steps.
 
 
 ### Discoverable Slack actions

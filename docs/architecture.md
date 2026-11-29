@@ -37,6 +37,8 @@ flowchart LR
     Browser -->|"Register a checkout and trusted check, then confirm the project"| Server
     Server -->|"Pin project binding and saved decision in the coding queue"| Postgres
     LaunchAgent -->|"Run a bounded local coding queue for confirmed goals"| Worker
+    Worker -->|"Lease independent review of the checked candidate"| Postgres
+    Worker -->|"Review digest-verified diff in a separate Codex turn"| ChiefRuntime
     Browser -->|"Sign in with ChatGPT, link Slack, or connect and sync GitHub"| Server
     Server -->|"Run the installed Mac setup and sample commands"| WorkerHelper["Packaged Mac worker helper"]
     WorkerHelper -->|"Build the image and use the Codex device sign-in"| Runtime

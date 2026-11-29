@@ -19,6 +19,7 @@ type Task struct {
 	Goal         string             `json:"goal"`
 	Status       string             `json:"status"`
 	Decision     *Decision          `json:"decision,omitempty"`
+	ChiefReview  *ChiefReview       `json:"independent_review,omitempty"`
 	ChiefProject *SpecialistProject `json:"chief_project,omitempty"`
 	Run          *SpecialistRun     `json:"specialist_run,omitempty"`
 	Attempt      *Attempt           `json:"attempt,omitempty"`
@@ -111,7 +112,9 @@ const taskQuery = `
 				ELSE 'queued'
 			END,
 			a.id, a.attempt_number, a.lease_expires_at, a.completed_at, a.exit_code, a.output, a.blocked, a.artifacts, a.snapshot, d.id, d.body, ` + runMetadata + `,
-			t.attachment_metadata, (SELECT project FROM chief_project_jobs WHERE task_id = t.id)
+			t.attachment_metadata, (SELECT project FROM chief_project_jobs WHERE task_id = t.id),
+			(SELECT jsonb_build_object('candidate', r.candidate, 'state', r.state, 'summary', r.summary)
+			 FROM chief_local_reviews r WHERE r.attempt_id = a.id)
 		FROM tasks t LEFT JOIN project_decisions d ON d.id = t.decision_id LEFT JOIN LATERAL (
 			SELECT id, attempt_number, lease_expires_at, completed_at, exit_code, output, blocked, artifacts, snapshot
 			FROM attempts WHERE task_id = t.id ORDER BY attempt_number DESC LIMIT 1
@@ -150,10 +153,10 @@ func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var artifacts *string
 	var decisionID *int64
 	var decisionBody *string
-	var snapshot, run, attachments, chiefProject []byte
+	var snapshot, run, attachments, chiefProject, chiefReview []byte
 	err := row.Scan(
 		&task.ID, &task.Goal, &task.CreatedAt, &task.Status, &attemptID, &number, &leaseExpiresAt,
-		&attempt.CompletedAt, &exitCode, &output, &blocked, &artifacts, &snapshot, &decisionID, &decisionBody, &run, &attachments, &chiefProject)
+		&attempt.CompletedAt, &exitCode, &output, &blocked, &artifacts, &snapshot, &decisionID, &decisionBody, &run, &attachments, &chiefProject, &chiefReview)
 	if err == nil && decisionID != nil {
 		task.Decision = &Decision{ID: *decisionID, Body: *decisionBody}
 	}
@@ -177,6 +180,9 @@ func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	}
 	if err == nil && chiefProject != nil {
 		err = json.Unmarshal(chiefProject, &task.ChiefProject)
+	}
+	if err == nil && chiefReview != nil {
+		err = json.Unmarshal(chiefReview, &task.ChiefReview)
 	}
 	return task, err
 }
@@ -359,7 +365,13 @@ func (s Tasks) Complete(ctx context.Context, id int64, result Result) error {
 			UPDATE attempts a SET completed_at = clock_timestamp(), exit_code = $2, output = $3, blocked = $4, artifacts = $5, snapshot = NULLIF($6::jsonb, 'null')
 			FROM target t
 			WHERE a.id = t.id AND t.completed_at IS NULL AND t.lease_expires_at > clock_timestamp()
-			RETURNING a.id
+			RETURNING a.id, a.task_id, a.exit_code, a.blocked, a.snapshot
+		), independent_review AS (
+			INSERT INTO chief_local_reviews (attempt_id, candidate)
+			SELECT c.id, c.snapshot->>'candidate' FROM completed c
+			JOIN chief_project_jobs j ON j.task_id = c.task_id
+			WHERE c.exit_code = 0 AND NOT c.blocked AND c.snapshot->>'candidate' ~ '^([0-9a-f]{40}|[0-9a-f]{64})$'
+			ON CONFLICT (attempt_id) DO NOTHING
 		)
 		SELECT CASE WHEN t.completed_at IS NOT NULL THEN t.exit_code = $2 AND t.output = $3 AND t.blocked = $4 AND t.artifacts = $5
 				AND t.snapshot IS NOT DISTINCT FROM NULLIF($6::jsonb, 'null')
