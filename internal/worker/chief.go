@@ -24,6 +24,9 @@ func RunChiefQueue(ctx context.Context, tasks store.Tasks, projects func() []sto
 			if project.ExecutionBinding == "" {
 				continue
 			}
+			if err := runChiefReview(ctx, tasks, project, options, validate); err != nil && ctx.Err() == nil {
+				log.Printf("Chief of Staff reviewer could not finish for project %q (%T)", project.ID, err)
+			}
 			if err := runChiefProject(ctx, tasks, project, options, validate); err != nil && ctx.Err() == nil {
 				log.Printf("Chief of Staff project worker could not finish for project %q (%T)", project.ID, err)
 			}
@@ -61,4 +64,31 @@ func runChiefProject(ctx context.Context, tasks store.Tasks, project store.Speci
 		return err
 	}
 	return tasks.Complete(ctx, id, result)
+}
+
+func runChiefReview(ctx context.Context, tasks store.Tasks, project store.SpecialistProject, options execution.Options, validate func(store.SpecialistProject) bool) error {
+	claimed, err := tasks.ClaimChiefReview(ctx, project)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	task := claimed.Task
+	state, summary := "attention", "The local project is no longer available. Review the patch manually."
+	if validate(project) {
+		reviewCtx, cancel := context.WithTimeout(ctx, 150*time.Second)
+		defer cancel()
+		state, summary, err = options.ReviewChiefPatch(reviewCtx, task)
+		switch {
+		case errors.Is(err, execution.ErrAuthentication):
+			state, summary = "attention", "Sign in to ChatGPT to review future changes. Review this patch manually."
+		case err != nil:
+			state, summary = "attention", "The independent reviewer couldn’t finish. Review the patch manually."
+		}
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return tasks.FinishChiefReview(ctx, task.Attempt.ID, claimed.Claim, task.ChiefReview.Candidate, state, summary)
 }

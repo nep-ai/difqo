@@ -157,4 +157,43 @@ func TestChiefConversationPersistsAndReusesContext(t *testing.T) {
 		string(claimed.Attachments[0].Data) != "fixture" {
 		t.Fatalf("project claim did not preserve scope and files: %+v, %v", claimed, err)
 	}
+	candidate := strings.Repeat("a", 40)
+	attempt := claimed.Attempt.ID
+	result := store.Result{Snapshot: &store.Snapshot{Candidate: candidate}}
+	if err := tasks.Complete(t.Context(), attempt, result); err != nil {
+		t.Fatal(err)
+	}
+	if err := tasks.Complete(t.Context(), attempt, result); err != nil {
+		t.Fatalf("coding result replay was not idempotent: %v", err)
+	}
+	if _, err := tasks.ClaimChiefReview(t.Context(), stale); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("changed project config claimed a review: %v", err)
+	}
+	review, err := tasks.ClaimChiefReview(t.Context(), projects[0])
+	if err != nil || review.Task.ChiefReview == nil || review.Task.ChiefReview.Candidate != candidate ||
+		review.Task.Attempt.ID != attempt || review.Task.ChiefReview.State != "running" {
+		t.Fatalf("could not claim the exact candidate: %+v, %v", review, err)
+	}
+	if _, err := tasks.ClaimChiefReview(t.Context(), projects[0]); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("an active or duplicate review was claimed: %v", err)
+	}
+	if _, err := db.ExecContext(t.Context(), "UPDATE chief_local_reviews SET lease_until = now() - interval '1 second' WHERE attempt_id = $1", attempt); err != nil {
+		t.Fatal(err)
+	}
+	recovered, err := tasks.ClaimChiefReview(t.Context(), projects[0])
+	if err != nil || recovered.Claim != review.Claim+1 {
+		t.Fatalf("interrupted review was not reclaimed: %+v, %v", recovered, err)
+	}
+	if err := tasks.FinishChiefReview(t.Context(), attempt, review.Claim, candidate, "clear", "Stale"); !errors.Is(err, store.ErrInactiveLease) {
+		t.Fatalf("stale review was accepted: %v", err)
+	}
+	if err := tasks.FinishChiefReview(t.Context(), attempt, recovered.Claim, candidate, "findings", "Review fixture finding."); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := tasks.Get(t.Context(), job.ID)
+	if err != nil || updated.ChiefReview == nil || updated.ChiefReview.State != "findings" ||
+		updated.ChiefReview.Summary != "Review fixture finding." || updated.ChiefReview.Candidate != candidate {
+		t.Fatalf("review did not reach the original goal: %+v, %v", updated, err)
+	}
+
 }

@@ -70,7 +70,8 @@ In the conversation, describe a coding request, open **Choose a project**,
 review the proposed goal, select the project, and choose **Run coding goal**.
 The local worker uses the same ChatGPT sign-in and creates a checked patch
 in an isolated workspace. Open the linked coding goal to review the patch
-and rerun the check.
+and rerun the check. After a passing check, an independent Codex review of
+the checked patch appears on the same coding goal.
 
 ### Connect the staging integrations
 

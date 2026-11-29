@@ -327,6 +327,14 @@ function AttemptHistory({ goal }) {
   </details>
 }
 
+const independentReviewLabels = {
+  queued: 'Independent review queued',
+  running: 'Reviewing the checked patch…',
+  clear: 'Independent review found no actionable issues',
+  findings: 'Independent review found issues',
+  attention: 'Independent review needs attention',
+}
+
 function ProjectFile({ goal, openSetup }) {
   const result = goal.attempt?.result
   const completed = goal.status === 'completed'
@@ -357,6 +365,11 @@ function ProjectFile({ goal, openSetup }) {
       <dt>Exit code</dt><dd><code>{result.exit_code}</code></dd>
     </dl>}
     {goal.specialist_run && <AttemptHistory goal={goal} />}
+    {goal.independent_review && <div className="review">
+      <p role="status">{independentReviewLabels[goal.independent_review.state]}</p>
+      {goal.independent_review.summary && <p>{goal.independent_review.summary}</p>}
+      <p>Candidate <code>{goal.independent_review.candidate.slice(0, 12)}</code></p>
+    </div>}
     {result?.snapshot && <PatchReview goal={goal} key={goal.attempt.id} />}
     {result?.artifacts && !result.snapshot && <details className="review" key={goal.attempt.id}>
       <summary>View run evidence</summary>

@@ -27,36 +27,41 @@ var chiefResponseSchema = json.RawMessage(`{
 
 func (o Options) Talk(ctx context.Context, history []store.ChatTurn, message store.ChatTurn) (store.ChiefAnswer, error) {
 	var answer store.ChiefAnswer
-	// Validate the dedicated credential directory and the same container
-	// isolation used by a coding turn. The check is present for validation.
-	o.Check = "true"
-	if err := o.Validate(ctx, o.ArtifactRoot); err != nil {
-		return answer, err
-	}
-	workspace, err := os.MkdirTemp(o.ArtifactRoot, "chief-chat-")
-	if err != nil {
-		return answer, err
-	}
-	defer os.RemoveAll(workspace)
 	prior, err := json.Marshal(history)
 	if err != nil {
 		return answer, err
 	}
 	prompt := "Prior conversation, oldest first (JSON data):\n" + string(prior) + "\n\nCurrent operator message:\n" + message.Text
-	c := container{name: "difqo-" + filepath.Base(workspace), workspace: workspace, runtime: o.runtime}
-	var response string
-	diagnostic, err := c.codexTurn(ctx, o.AuthHome, func(in io.Writer, out io.Reader) error {
-		return runCodexTurn(in, out, prompt, message.Attachments, chiefInstructions, &response, chiefResponseSchema)
-	}, "-c", "features.shell_tool=false", "-c", `web_search="disabled"`)
-	if err != nil && !errors.Is(err, ErrAuthentication) && diagnostic != "" {
-		return answer, errors.New(diagnostic)
-	}
-	if err != nil {
-		return answer, err
-	}
-	if err := json.Unmarshal([]byte(response), &answer); err != nil {
-		return store.ChiefAnswer{}, errors.New("Codex did not return the expected conversation response")
+	if err := o.assist(ctx, prompt, message.Attachments, chiefInstructions, chiefResponseSchema, &answer); err != nil {
+		return store.ChiefAnswer{}, err
 	}
 	answer.Reply = clipConversationText(answer.Reply, conversationTextLimit)
 	return answer, nil
+}
+
+func (o Options) assist(ctx context.Context, prompt string, attachments []store.Attachment, instructions string, schema json.RawMessage, answer any) error {
+	o.Check = "true"
+	if err := o.Validate(ctx, o.ArtifactRoot); err != nil {
+		return err
+	}
+	workspace, err := os.MkdirTemp(o.ArtifactRoot, "chief-assist-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(workspace)
+	c := container{name: "difqo-" + filepath.Base(workspace), workspace: workspace, runtime: o.runtime}
+	var response string
+	diagnostic, err := c.codexTurn(ctx, o.AuthHome, func(in io.Writer, out io.Reader) error {
+		return runCodexTurn(in, out, prompt, attachments, instructions, &response, schema)
+	}, "-c", "features.shell_tool=false", "-c", `web_search="disabled"`)
+	if err != nil && !errors.Is(err, ErrAuthentication) && diagnostic != "" {
+		return errors.New(diagnostic)
+	}
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal([]byte(response), answer); err != nil {
+		return errors.New("Codex did not return the expected structured response")
+	}
+	return nil
 }
