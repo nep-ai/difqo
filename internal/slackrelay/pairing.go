@@ -94,6 +94,10 @@ func newRelay(db *pgxpool.Pool, tokenKey [32]byte, origin, slackOrigin, clientID
 	if pilot != nil {
 		r.pairings.scope = pilot.workspace + ":" + pilot.operator
 		mux.HandleFunc("POST /slack/enroll", r.enroll)
+		if pilot.attentionDelivery {
+			r.pairings.attentionDelivery = true
+			mux.HandleFunc("POST /pairings/{id}/attention", r.attention)
+		}
 	}
 	mux.HandleFunc("PUT /pairings/{id}", r.poll)
 	mux.HandleFunc("DELETE /pairings/{id}", r.revoke)

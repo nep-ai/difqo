@@ -38,6 +38,7 @@ Pass these settings to the Connections process. Its default listener is
 | `DIFQO_SLACK_CLIENT_SECRET` | OAuth Client Secret |
 | `DIFQO_SLACK_SIGNING_SECRET` | Slack request signing secret |
 | `DIFQO_SLACK_TOKEN_KEY` | Secret base64-encoded 32-byte encryption key, stable across restarts |
+| `DIFQO_SLACK_ATTENTION_DELIVERY` | Optional relay delivery pilot. Set to `1` only for an approved outbound pilot. Defaults off. |
 
 Inject hosted settings through the deployment's secret store. Provide the
 enrollment token only to the authorized pilot enrollment client. That client
@@ -241,6 +242,12 @@ earlier. The job acts on queued bodies. It cannot recall a body already
 returned to an authenticated local poll. Keep pairing tombstones and event
 IDs for the pilot so retries cannot create duplicate tasks. Apply the
 approved retention policy to backups and any log storage as well.
+
+For the outbound attention pilot, newly paired DMs retain the encrypted bot
+token on the relay. Existing pairings require a new connection to participate.
+The relay records notice IDs and delivery timestamps until retirement and
+clears the delivery token and receipts when the pairing is retired.
+See [ADR 0018](adr/0018-slack-attention-delivery.md).
 
 Run maintenance and restores from an authorized maintenance container in the
 same Railway staging environment, on the private network. Keep PostgreSQL

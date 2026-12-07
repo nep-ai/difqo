@@ -20,10 +20,11 @@ var (
 )
 
 type pairingStore struct {
-	db     *pgxpool.Pool
-	appID  string
-	scope  string
-	tokens cipher.AEAD
+	db                *pgxpool.Pool
+	appID             string
+	scope             string
+	tokens            cipher.AEAD
+	attentionDelivery bool
 }
 
 type pairing struct {
@@ -31,7 +32,7 @@ type pairing struct {
 	expired, revoked, pending, claimed bool
 	identity                           identity
 	workspace, channel                 string
-	sealedToken                        []byte
+	sealedToken, deliveryToken         []byte
 }
 
 func (p pairing) terminal() bool { return p.expired || p.revoked }
@@ -43,23 +44,24 @@ type flow struct {
 	nonce     string
 }
 
-// lock serializes transitions on a pairing across relay instances. No caller
-// holds this lock while contacting the provider.
+// lock serializes transitions on a pairing across relay instances. Attention
+// delivery takes this lock during the bounded provider call to order it with
+// revocation. Other provider requests run outside the lock.
 func (s pairingStore) lock(ctx context.Context, tx pgx.Tx, id string) (pairing, error) {
 	var p pairing
 	err := tx.QueryRow(ctx, `
 		WITH locked AS (
 			SELECT proof_hash, expires_at, revoked, approval_pending, claimed, verified_workspace,
-			       verified_operator, installed_workspace, dm_channel, sealed_bot_token
+			       verified_operator, installed_workspace, dm_channel, sealed_bot_token, sealed_delivery_token
 			FROM slack_relay_pairings
 			WHERE app_id = $1 AND id = $2 AND pilot_scope = $3
 			FOR UPDATE
 		)
 		SELECT proof_hash, NOT claimed AND expires_at <= clock_timestamp(), revoked, approval_pending, claimed,
-		       verified_workspace, verified_operator, installed_workspace, dm_channel, sealed_bot_token
+		       verified_workspace, verified_operator, installed_workspace, dm_channel, sealed_bot_token, sealed_delivery_token
 		FROM locked
 	`, s.appID, id, s.scope).Scan(&p.proofHash, &p.expired, &p.revoked, &p.pending, &p.claimed,
-		&p.identity.Workspace, &p.identity.Operator, &p.workspace, &p.channel, &p.sealedToken)
+		&p.identity.Workspace, &p.identity.Operator, &p.workspace, &p.channel, &p.sealedToken, &p.deliveryToken)
 	return p, err
 }
 
@@ -260,9 +262,10 @@ func (s pairingStore) finishDM(ctx context.Context, id, proof string, channel st
 			return nil
 		}
 		_, err := tx.Exec(ctx, `
-			UPDATE slack_relay_pairings SET dm_channel = $3, sealed_bot_token = NULL
+			UPDATE slack_relay_pairings SET dm_channel = $3, sealed_bot_token = NULL,
+			    sealed_delivery_token = CASE WHEN $4 THEN sealed_bot_token END
 			WHERE app_id = $1 AND id = $2
-		`, s.appID, id, channel)
+		`, s.appID, id, channel, s.attentionDelivery)
 		return err
 	})
 }
@@ -282,7 +285,7 @@ func (s pairingStore) revoke(ctx context.Context, id, proof string) error {
 func (s pairingStore) retire(ctx context.Context, tx pgx.Tx, id string) error {
 	_, err := tx.Exec(ctx, `
 		UPDATE slack_relay_pairings SET revoked = true, approval_pending = false, claimed = false, verified_workspace = '',
-		    verified_operator = '', installed_workspace = '', dm_channel = '', sealed_bot_token = NULL
+		    verified_operator = '', installed_workspace = '', dm_channel = '', sealed_bot_token = NULL, sealed_delivery_token = NULL
 		WHERE app_id = $1 AND id = $2
 	`, s.appID, id)
 	if err != nil {
@@ -295,5 +298,9 @@ func (s pairingStore) retire(ctx context.Context, tx pgx.Tx, id string) error {
 	_, err = tx.Exec(ctx, `
 		UPDATE slack_relay_events SET goal = NULL WHERE app_id = $1 AND pairing_id = $2 AND goal IS NOT NULL
 	`, s.appID, id)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, "DELETE FROM slack_relay_attention_receipts WHERE app_id = $1 AND pairing_id = $2", s.appID, id)
 	return err
 }
