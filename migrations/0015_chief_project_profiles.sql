@@ -1,3 +1,5 @@
+BEGIN;
+
 CREATE TABLE chief_project_profiles (
     project_id text NOT NULL,
     project_binding text NOT NULL,
@@ -6,3 +8,5 @@ CREATE TABLE chief_project_profiles (
     escalation text NOT NULL CHECK (char_length(escalation) <= 1000),
     PRIMARY KEY (project_id, project_binding)
 );
+
+COMMIT;
