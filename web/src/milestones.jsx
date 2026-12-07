@@ -3,14 +3,18 @@ import React, { useEffect, useState } from 'react'
 const statusLabels = { planned: 'Planned', active: 'In progress', blocked: 'Blocked', complete: 'Complete' }
 const emptyDraft = { title: '', status: 'planned', next_action: '' }
 
-export function ProjectMilestones({ project, request, saving, setSaving }) {
+export function milestonePath(project) {
+  return '/chief/projects/' + encodeURIComponent(project.id) + '/milestones'
+}
+
+export function ProjectMilestones({ project, runs, request, saving, setSaving }) {
   const [open, setOpen] = useState(false)
   const [milestones, setMilestones] = useState(null)
   const [draft, setDraft] = useState(null)
   const [error, setError] = useState('')
   const [loadError, setLoadError] = useState('')
   const [reload, setReload] = useState(0)
-  const root = '/chief/projects/' + encodeURIComponent(project.id) + '/milestones'
+  const root = milestonePath(project)
   const query = '?' + new URLSearchParams({ binding: project.binding })
 
   useEffect(() => {
@@ -64,16 +68,25 @@ export function ProjectMilestones({ project, request, saving, setSaving }) {
     {!milestones && !loadError && <p role="status">Loading milestones…</p>}
     {milestones?.length === 0 && <p>No milestones for {project.name}.</p>}
     {milestones?.length > 0 && <ul>
-      {milestones.map(item => <li key={item.id}>
-        <div className="actions milestone-heading">
-          <strong>{item.title}</strong>
-          <span className={'badge' + (item.status === 'blocked' ? ' attention' : item.status === 'complete' ? ' good' : '')}>{statusLabels[item.status]}</span>
-          <button type="button" className="subtle" disabled={!!draft || saving} aria-label={'Edit ' + item.title}
-            onClick={() => edit(item)}>Edit</button>
-        </div>
-        {item.next_action && <p>{item.next_action}</p>}
-        <small>Updated <time dateTime={item.updated_at}>{new Date(item.updated_at).toLocaleString()}</time></small>
-      </li>)}
+      {milestones.map(item => {
+        const linked = runs.filter(run => run.milestone.id === item.id)
+        return <li key={item.id}>
+          <div className="actions milestone-heading">
+            <strong>{item.title}</strong>
+            <span className={'badge' + (item.status === 'blocked' ? ' attention' : item.status === 'complete' ? ' good' : '')}>{statusLabels[item.status]}</span>
+            <button type="button" className="subtle" disabled={!!draft || saving} aria-label={'Edit ' + item.title}
+              onClick={() => edit(item)}>Edit</button>
+          </div>
+          {item.next_action && <p>{item.next_action}</p>}
+          <small>Updated <time dateTime={item.updated_at}>{new Date(item.updated_at).toLocaleString()}</time></small>
+          {linked.length > 0 && <details>
+            <summary>Recent runs ({linked.length})</summary>
+            <ul>{linked.map(run => <li key={run.id}>
+              <a href={'#goal-' + run.id}>{run.goal}</a> · {run.label}
+            </li>)}</ul>
+          </details>}
+        </li>
+      })}
     </ul>}
     {!draft && milestones && <button type="button" className="subtle" disabled={saving}
       onClick={() => edit({ ...emptyDraft, request_id: crypto.randomUUID() })}>Add milestone</button>}

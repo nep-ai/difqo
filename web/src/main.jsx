@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/geist/wght.css'
 import '@fontsource/barlow-condensed/latin-600.css'
-import { ProjectMilestones } from './milestones.jsx'
+import { milestonePath, ProjectMilestones } from './milestones.jsx'
 import { Specialists } from './specialists.jsx'
 import { Connections, RunSample } from './connections.jsx'
 import './style.css'
@@ -349,7 +349,7 @@ function ProjectFile({ goal, openSetup, showAnchor = true }) {
     </div>
     {goal.specialist_run && <p>{goal.specialist_run.project.name} ({goal.specialist_run.project.id}) · {goal.specialist_run.name} · Revision {goal.specialist_run.revision}</p>}
     {goal.specialist_run && <p>{goal.decision ? 'Saved decision revision ' + goal.decision.id : 'No saved decision for this project.'}</p>}
-    {goal.chief_project && <p>Project · {goal.chief_project.name}</p>}
+    {goal.chief_project && <p>Project · {goal.chief_project.name}{goal.milestone && <> · {goal.milestone.title}</>}</p>}
     {goal.status === 'queued' && <p>{goal.chief_project ? 'Queued for the local coding worker. You can check Docker and Codex in Connections.' :
       goal.specialist_run ? 'Waiting for a worker bound to this project.' : 'Goal saved. Work starts when a local worker claims it.'}</p>}
     {mac && goal.status === 'queued' && goal.goal === sampleGoal && !goal.specialist_run &&
@@ -423,7 +423,7 @@ function NeedsYou({ goals, connection, openSetup }) {
       {connection === 'ready' && !items.length && <p>No recent goals need your attention.</p>}
       {!!items.length && <ul>
         {items.map(({ goal, reason }) => <li key={goal.id}>
-          <p>{goal.chief_project?.name ?? goal.specialist_run?.project?.name ?? 'General'} · {reason}</p>
+          <p>{goal.chief_project?.name ?? goal.specialist_run?.project?.name ?? 'General'}{goal.milestone && <> · {goal.milestone.title}</>} · {reason}</p>
           <button type="button" className="subtle" onClick={() => inspect(goal)}>{goal.goal}</button>
         </li>)}
       </ul>}
@@ -604,27 +604,55 @@ function ConfirmProject({ turn, addTask, projectCatalog }) {
   const projects = turn.project_id
     ? catalogProjects?.filter(item => item.id === turn.project_id) ?? null
     : catalogProjects
-  const [project, setProject] = useState('')
+  const [project, setProject] = useState(turn.project_id ?? '')
+  const [milestoneID, setMilestoneID] = useState('')
+  const [milestoneCatalog, setMilestoneCatalog] = useState(null)
+  const [milestoneRetry, setMilestoneRetry] = useState(0)
+  const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(null)
   const confirmed = turn.job_id || saved
 
+  const selected = projectCatalog.profiles?.find(item => item.id === project &&
+    (!turn.project_binding || item.binding === turn.project_binding))
+  const milestoneEndpoint = selected ? milestonePath(selected) + '?' + new URLSearchParams({ binding: selected.binding }) : ''
+  const milestoneOptions = milestoneCatalog?.endpoint === milestoneEndpoint ? milestoneCatalog : null
+  const availableMilestones = milestoneOptions?.items ?? []
+  const selectedMilestone = availableMilestones.find(item => String(item.id) === milestoneID)
+
+  useEffect(() => {
+    if (!open || !milestoneEndpoint || confirmed) return
+    const controller = new AbortController()
+    request(milestoneEndpoint, { signal: controller.signal })
+      .then(response => response.json())
+      .then(items => {
+        if (!controller.signal.aborted) setMilestoneCatalog({ endpoint: milestoneEndpoint, items: items.filter(item => item.status !== 'complete') })
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setMilestoneCatalog({ endpoint: milestoneEndpoint, failed: true })
+      })
+    return () => controller.abort()
+  }, [confirmed, milestoneEndpoint, milestoneRetry, open])
+
   async function confirm(event) {
     event.preventDefault()
-    if (!project || busy || confirmed) return
+    if (!project || busy || confirmed || (milestoneID && !selectedMilestone)) return
     setBusy(true)
     setError('')
     try {
       const response = await request('/chief/conversation/' + turn.id + '/project', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ project_id: project }),
+        body: JSON.stringify({ project_id: project, ...(selectedMilestone && { milestone_id: selectedMilestone.id }) }),
       })
       const task = await response.json()
       setSaved(task.id)
       addTask(task)
     } catch (error) {
+      if (selectedMilestone && error instanceof RequestError && error.status === 409) {
+        setMilestoneRetry(value => value + 1)
+      }
       setError(error instanceof RequestError && [400, 409].includes(error.status)
         ? error.message : 'Couldn’t confirm the project. Check this conversation and try again.')
     } finally {
@@ -634,6 +662,7 @@ function ConfirmProject({ turn, addTask, projectCatalog }) {
 
   if (confirmed) return <p><a href={'#goal-' + confirmed}>View coding goal</a></p>
   return <details className="review" onToggle={event => {
+    setOpen(event.currentTarget.open)
     if (event.currentTarget.open && projects === null && !readError) load()
   }}>
     <summary>Choose a project</summary>
@@ -649,14 +678,27 @@ function ConfirmProject({ turn, addTask, projectCatalog }) {
     {!turn.project_id && canAdd && <AddProject onSaved={saved => {
       onAdded(saved)
       setProject(saved.id)
+      setMilestoneID('')
+      setMilestoneCatalog(null)
     }} />}
     {projects?.length > 0 && <form className="actions" onSubmit={confirm}>
       <label htmlFor={'project-' + turn.id}>Project</label>
-      <select id={'project-' + turn.id} value={project} onChange={event => setProject(event.target.value)} disabled={busy}>
+      <select id={'project-' + turn.id} value={project} onChange={event => { setProject(event.target.value); setMilestoneID(''); setMilestoneCatalog(null) }} disabled={busy}>
         <option value="">Select a project</option>
         {projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select>
-      <button type="submit" className="primary" disabled={!project || busy}>{busy ? 'Starting…' : 'Run coding goal'}</button>
+      {milestoneEndpoint && !milestoneOptions && <span role="status">Loading milestones…</span>}
+      {milestoneOptions?.failed && <p role="status">Couldn’t load milestones. <button type="button"
+        onClick={() => setMilestoneRetry(value => value + 1)}>Retry</button></p>}
+      {(availableMilestones.length > 0 || milestoneID) && <>
+        <label htmlFor={'milestone-' + turn.id}>Milestone</label>
+        <select id={'milestone-' + turn.id} value={milestoneID} onChange={event => setMilestoneID(event.target.value)} disabled={busy}>
+          <option value="">No milestone</option>
+          {milestoneID && !selectedMilestone && <option value={milestoneID} disabled>Previously selected milestone</option>}
+          {availableMilestones.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+        </select>
+      </>}
+      <button type="submit" className="primary" disabled={!project || busy || Boolean(milestoneID && !selectedMilestone)}>{busy ? 'Starting…' : 'Run coding goal'}</button>
     </form>}
   </details>
 }
@@ -802,6 +844,9 @@ function Chat({ goals, chiefTurns, chiefAvailable, connection, scope, scopeUnava
       </span>}
     </div>}
     {scope && !scopeUnavailable && <ProjectMilestones key={scopeValue} project={scope}
+      runs={goals.filter(goal => goal.milestone).map(goal => ({
+        ...goal, label: attentionReason(goal) ?? (goal.patch_approved ? 'Approved' : statuses[goal.status] ?? goal.status),
+      }))}
       request={request} saving={savingMilestone} setSaving={setSavingMilestone} />}
     <details className="chat-tools">
       <summary>Project tools</summary>

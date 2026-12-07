@@ -7,9 +7,11 @@ import (
 	"errors"
 )
 
+var ErrChiefMilestoneConflict = errors.New("select an unfinished milestone in the confirmed project")
+
 var ErrChiefProjectConflict = errors.New("this request is already confirmed for another project or no longer has a coding proposal")
 
-func (s Tasks) ConfirmChiefProject(ctx context.Context, turnID int64, project SpecialistProject) (Task, error) {
+func (s Tasks) ConfirmChiefProject(ctx context.Context, turnID int64, project SpecialistProject, milestoneID int64) (Task, error) {
 	if project.ID == "" || project.ExecutionBinding == "" {
 		return Task{}, ErrChiefProjectConflict
 	}
@@ -40,10 +42,28 @@ func (s Tasks) ConfirmChiefProject(ctx context.Context, turnID int64, project Sp
 		if task.ChiefProject == nil || task.ChiefProject.ID != project.ID || task.ChiefProject.ExecutionBinding != project.ExecutionBinding {
 			return Task{}, ErrChiefProjectConflict
 		}
+		if (task.Milestone == nil && milestoneID != 0) ||
+			(task.Milestone != nil && task.Milestone.ID != milestoneID) {
+			return Task{}, ErrChiefMilestoneConflict
+		}
 		return task, tx.Commit()
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return Task{}, err
+	}
+
+	if milestoneID != 0 {
+		var eligible int64
+		err := tx.QueryRowContext(ctx, `
+			SELECT id FROM chief_milestones
+			WHERE id = $1 AND project_id = $2 AND project_binding = $3 AND status <> 'complete'
+			FOR SHARE`, milestoneID, project.ID, project.Binding).Scan(&eligible)
+		if errors.Is(err, sql.ErrNoRows) {
+			return Task{}, ErrChiefMilestoneConflict
+		}
+		if err != nil {
+			return Task{}, err
+		}
 	}
 
 	if !hasFiles {
@@ -72,7 +92,7 @@ func (s Tasks) ConfirmChiefProject(ctx context.Context, turnID int64, project Sp
 	if err != nil {
 		return Task{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO chief_project_jobs (task_id, turn_id, project) VALUES ($1, $2, $3)`, id, turnID, data); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO chief_project_jobs (task_id, turn_id, project, milestone_id) VALUES ($1, $2, $3, NULLIF($4, 0))`, id, turnID, data, milestoneID); err != nil {
 		return Task{}, err
 	}
 	task, err = scanTask(tx.QueryRowContext(ctx, taskQuery+` WHERE t.id = $2`, maxAttempts, id))

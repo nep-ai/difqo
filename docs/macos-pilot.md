@@ -91,7 +91,10 @@ authorize execution or change the project check.
 Select a project in **Conversation**, expand **Milestones**, and select **Add
 milestone**. Give it a title, a status, and its next action. After you save it,
 you can see when it last changed and edit it in the same project. The milestone
-and its updates are stored in the local database.
+and its updates are stored in the local database. When confirming a coding
+goal you can choose an unfinished milestone in the same project. Its recent
+runs are shown under the milestone, and **Needs you** includes the milestone
+name when a linked run needs attention.
 
 ### Find work that needs you
 

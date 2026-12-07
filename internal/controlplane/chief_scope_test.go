@@ -98,13 +98,37 @@ func TestChiefProjectScope(t *testing.T) {
 		len(returned.message.Attachments) != 1 || string(returned.message.Attachments[0].Data) != "fixture" {
 		t.Fatalf("project context did not resume: %+v", returned)
 	}
+	milestone := func(project store.SpecialistProject, requestID, status string) store.ChiefMilestone {
+		t.Helper()
+		var row store.ChiefMilestone
+		path := "/chief/projects/" + project.ID + "/milestones?binding=" + project.Binding
+		raw := call(http.MethodPost, path, fmt.Sprintf(`{"title":"Pilot","status":%q,"request_id":%q}`, status, requestID), http.StatusCreated)
+		if err := json.Unmarshal(raw, &row); err != nil {
+			t.Fatal(err)
+		}
+		return row
+	}
+	other := milestone(a, "b0000000-0000-4000-8000-000000000001", "active")
+	complete := milestone(b, "b0000000-0000-4000-8000-000000000002", "complete")
+	target := milestone(b, "b0000000-0000-4000-8000-000000000003", "active")
 	confirmation := fmt.Sprintf("%s/%d/project", endpoint, second.ID)
 	call(http.MethodPost, confirmation, `{"project_id":"scope-a"}`, http.StatusConflict)
-	raw := call(http.MethodPost, confirmation, `{"project_id":"scope-b"}`, http.StatusAccepted)
-	var task store.Task
-	if err := json.Unmarshal(raw, &task); err != nil || task.ChiefProject == nil || task.ChiefProject.ID != b.ID || len(task.Attachments) != 0 {
-		t.Fatalf("job has wrong scope or inherited files: %s (%v)", raw, err)
+	for _, invalid := range []int64{other.ID, complete.ID, -1} {
+		call(http.MethodPost, confirmation, fmt.Sprintf(`{"project_id":"scope-b","milestone_id":%d}`, invalid), http.StatusConflict)
 	}
+	body := fmt.Sprintf(`{"project_id":"scope-b","milestone_id":%d}`, target.ID)
+	raw := call(http.MethodPost, confirmation, body, http.StatusAccepted)
+	var task store.Task
+	if err := json.Unmarshal(raw, &task); err != nil || task.ChiefProject == nil || task.ChiefProject.ID != b.ID ||
+		len(task.Attachments) != 0 || task.Milestone == nil || task.Milestone.ID != target.ID {
+		t.Fatalf("job has wrong scope, milestone or inherited files: %s (%v)", raw, err)
+	}
+	raw = call(http.MethodPost, confirmation, body, http.StatusAccepted)
+	var replay store.Task
+	if err := json.Unmarshal(raw, &replay); err != nil || replay.ID != task.ID {
+		t.Fatalf("confirmation retry created another task: %s (%v)", raw, err)
+	}
+	call(http.MethodPost, confirmation, `{"project_id":"scope-b"}`, http.StatusConflict)
 	call(http.MethodPost, endpoint, `{"request_id":"a0000000-0000-4000-8000-000000000002","project_id":"scope-a","project_binding":"alpha","text":"Replay"}`, http.StatusConflict)
 	call(http.MethodGet, endpoint+"?project_id=scope-a&project_binding=old", "", http.StatusConflict)
 }

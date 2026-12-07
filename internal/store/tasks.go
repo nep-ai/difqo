@@ -13,7 +13,13 @@ const (
 	maxAttempts  = 3
 )
 
+type TaskMilestone struct {
+	ID    int64  `json:"id"`
+	Title string `json:"title"`
+}
+
 type Task struct {
+	Milestone     *TaskMilestone     `json:"milestone,omitempty"`
 	ID            int64              `json:"id"`
 	CreatedAt     time.Time          `json:"created_at"`
 	Goal          string             `json:"goal"`
@@ -116,7 +122,9 @@ const taskQuery = `
 			t.attachment_metadata, (SELECT project FROM chief_project_jobs WHERE task_id = t.id),
 			(SELECT jsonb_build_object('candidate', r.candidate, 'state', r.state, 'summary', r.summary)
 			 FROM chief_local_reviews r WHERE r.attempt_id = a.id),
-			EXISTS (SELECT 1 FROM patch_approvals p WHERE p.attempt_id = a.id)
+			EXISTS (SELECT 1 FROM patch_approvals p WHERE p.attempt_id = a.id),
+			(SELECT jsonb_build_object('id', m.id, 'title', m.title)
+			 FROM chief_project_jobs j JOIN chief_milestones m ON m.id = j.milestone_id WHERE j.task_id = t.id)
 		FROM tasks t LEFT JOIN project_decisions d ON d.id = t.decision_id LEFT JOIN LATERAL (
 			SELECT id, attempt_number, lease_expires_at, completed_at, exit_code, output, blocked, artifacts, snapshot
 			FROM attempts WHERE task_id = t.id ORDER BY attempt_number DESC LIMIT 1
@@ -155,10 +163,10 @@ func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var artifacts *string
 	var decisionID *int64
 	var decisionBody *string
-	var snapshot, run, attachments, chiefProject, chiefReview []byte
+	var snapshot, run, attachments, chiefProject, chiefReview, milestone []byte
 	err := row.Scan(
 		&task.ID, &task.Goal, &task.CreatedAt, &task.Status, &attemptID, &number, &leaseExpiresAt,
-		&attempt.CompletedAt, &exitCode, &output, &blocked, &artifacts, &snapshot, &decisionID, &decisionBody, &run, &attachments, &chiefProject, &chiefReview, &task.PatchApproved)
+		&attempt.CompletedAt, &exitCode, &output, &blocked, &artifacts, &snapshot, &decisionID, &decisionBody, &run, &attachments, &chiefProject, &chiefReview, &task.PatchApproved, &milestone)
 	if err == nil && decisionID != nil {
 		task.Decision = &Decision{ID: *decisionID, Body: *decisionBody}
 	}
@@ -185,6 +193,9 @@ func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	}
 	if err == nil && chiefReview != nil {
 		err = json.Unmarshal(chiefReview, &task.ChiefReview)
+	}
+	if err == nil && milestone != nil {
+		err = json.Unmarshal(milestone, &task.Milestone)
 	}
 	return task, err
 }
