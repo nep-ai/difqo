@@ -13,9 +13,14 @@ type chiefProjectEntry struct {
 }
 
 func registerChiefProjects(router *http.ServeMux, tasks store.Tasks, projects func() []store.SpecialistProject, add func(string, string, string) (store.SpecialistProject, error)) {
+	registerChiefProfiles(router, tasks, projects)
 	router.HandleFunc("GET /chief/projects", func(w http.ResponseWriter, _ *http.Request) {
 		list := []chiefProjectEntry{}
+		profiles := []chiefProjectEntry{}
 		for _, project := range projects() {
+			if project.Binding != "" {
+				profiles = append(profiles, chiefProjectEntry{ID: project.ID, Name: project.Name})
+			}
 			if project.ExecutionBinding != "" {
 				list = append(list, chiefProjectEntry{ID: project.ID, Name: project.Name})
 			}
@@ -23,8 +28,9 @@ func registerChiefProjects(router *http.ServeMux, tasks store.Tasks, projects fu
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, http.StatusOK, struct {
 			Projects []chiefProjectEntry `json:"projects"`
+			Profiles []chiefProjectEntry `json:"profiles"`
 			CanAdd   bool                `json:"can_add"`
-		}{list, add != nil})
+		}{list, profiles, add != nil})
 	})
 	router.HandleFunc("POST /chief/projects", func(w http.ResponseWriter, r *http.Request) {
 		if add == nil {
