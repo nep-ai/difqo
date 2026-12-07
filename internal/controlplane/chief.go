@@ -19,6 +19,15 @@ var chatRequestID = regexp.MustCompile(`^[a-f0-9-]{36}$`)
 
 func registerChief(router *http.ServeMux, tasks store.Tasks, projects func() []store.SpecialistProject, add func(string, string, string) (store.SpecialistProject, error), talk func(context.Context, []store.ChatTurn, store.ChatTurn) (store.ChiefAnswer, error)) {
 	registerChiefProjects(router, tasks, projects, add)
+	router.HandleFunc("GET /chief/attention", func(w http.ResponseWriter, r *http.Request) {
+		items, err := tasks.OpenChiefAttention(r.Context())
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, items)
+	})
 	resolve := func(scope store.ChiefScope) (store.SpecialistProject, bool) {
 		if scope == (store.ChiefScope{}) {
 			return store.SpecialistProject{}, true
