@@ -446,6 +446,94 @@ function AddProject({ onSaved }) {
   </>
 }
 
+function ProjectProfileForm({ project }) {
+  const [profile, setProfile] = useState(null)
+  const [retry, setRetry] = useState(0)
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const endpoint = '/chief/projects/' + encodeURIComponent(project.id) + '/profile'
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setError('')
+    request(endpoint, { signal: controller.signal })
+      .then(response => response.json())
+      .then(value => { if (!controller.signal.aborted) setProfile(value) })
+      .catch(() => { if (!controller.signal.aborted) setError('Couldn’t load this profile.') })
+    return () => controller.abort()
+  }, [endpoint, retry])
+
+  async function save(event) {
+    event.preventDefault()
+    if (saving) return
+    setSaving(true)
+    setError('')
+    setSaved(false)
+    try {
+      const response = await request(endpoint, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(profile),
+      })
+      setProfile(await response.json())
+      setSaved(true)
+    } catch {
+      setError('Couldn’t save this profile. Try again.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (!profile) return error
+    ? <p role="alert">{error} <button type="button" onClick={() => setRetry(value => value + 1)}>Retry</button></p>
+    : <p role="status">Loading profile…</p>
+
+  return <form className="project-setup" onSubmit={save}>
+    {Object.entries({
+      responsibilities: 'What you own',
+      delegation: 'What Chief of Staff can handle',
+      escalation: 'When to ask you',
+    }).map(([field, label]) => <label key={field}>{label}
+      <textarea rows={2} maxLength={1000} value={profile[field]} readOnly={saving} onChange={event => {
+        setSaved(false)
+        setProfile({ ...profile, [field]: event.target.value })
+      }} />
+    </label>)}
+    {error && <p role="alert">{error}</p>}
+    <div className="actions">
+      <button type="submit" className="primary" disabled={saving}>{saving ? 'Saving…' : 'Save profile'}</button>
+      {saved && <span role="status">Profile saved locally.</span>}
+    </div>
+  </form>
+}
+
+function ProjectProfiles({ catalog }) {
+  const [selected, setSelected] = useState('')
+  const project = catalog.profiles?.find(item => item.id === selected)
+  return <details onToggle={event => {
+    if (event.currentTarget.open && !catalog.profiles) catalog.load()
+  }}>
+    <summary>Project profiles</summary>
+    {!catalog.profiles && (catalog.readError
+      ? <p role="alert">{catalog.readError} <button type="button" onClick={catalog.load}>Retry</button></p>
+      : <p role="status">Loading projects…</p>)}
+    {catalog.canAdd && <AddProject onSaved={saved => {
+      catalog.onAdded(saved)
+      setSelected(saved.id)
+    }} />}
+    {catalog.profiles?.length === 0 && !catalog.canAdd && <p>No registered projects.</p>}
+    {catalog.profiles?.length > 0 && <div className="project-setup">
+      <label htmlFor="profile-project">Project</label>
+      <select id="profile-project" value={selected} onChange={event => setSelected(event.target.value)}>
+        <option value="">Select a project</option>
+        {catalog.profiles.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select>
+    </div>}
+    {project && <ProjectProfileForm key={project.id} project={project} />}
+  </details>
+}
+
 function ConfirmProject({ turn, addTask, projectCatalog }) {
   const { projects, canAdd, load, readError, onAdded } = projectCatalog
   const [project, setProject] = useState('')
@@ -533,7 +621,7 @@ function Chat({ goals, chiefTurns, chiefAvailable, connection, submit, addTask, 
     try {
       const response = await request('/chief/projects')
       const result = await response.json()
-      setCatalog({ projects: result.projects, canAdd: result.can_add })
+      setCatalog({ projects: result.projects, profiles: result.profiles, canAdd: result.can_add })
     } catch {
       setCatalogError('Couldn’t load the project catalog.')
     } finally {
@@ -544,6 +632,7 @@ function Chat({ goals, chiefTurns, chiefAvailable, connection, submit, addTask, 
     setCatalog(current => ({
       ...current,
       projects: current.projects.some(project => project.id === saved.id) ? current.projects : [...current.projects, saved],
+      profiles: current.profiles?.some(project => project.id === saved.id) ? current.profiles : [...(current.profiles ?? []), saved],
     }))
   } }
   const [draft, setDraft] = useState('')
@@ -628,6 +717,7 @@ function Chat({ goals, chiefTurns, chiefAvailable, connection, submit, addTask, 
         <button className="subtle" type="button" ref={specialistTrigger} aria-expanded={showSpecialists}
           onClick={() => setShowSpecialists(open => !open)}>Specialists</button>
       </div>
+      {chiefAvailable && <ProjectProfiles catalog={projectCatalog} />}
     </details>
     {goals.length || chiefTurns.length ? <section className="conversation" aria-label="Conversation">
       {[

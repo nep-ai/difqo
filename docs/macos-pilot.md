@@ -75,6 +75,14 @@ candidate and shows the result on the same coding goal. You can inspect
 the patch and rerun its check from the goal. Rerunning the check does not
 queue another independent review.
 
+### Save a project profile
+
+Open **Project tools → Project profiles** and select a registered project.
+Record what you own, what Chief of Staff can handle, and when it should ask you.
+The profile is stored in the local database under the project binding. It can be
+edited or cleared from the same form. These fields are planning notes. The
+coding flow still uses the existing project confirmation and execution policy.
+
 ### Connect the staging integrations
 
 - In **Connections → Slack**, enter the Slack pilot enrollment code and
