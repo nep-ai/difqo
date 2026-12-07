@@ -86,6 +86,14 @@ your ChatGPT sign-in. Use **General** for earlier unscoped chat. A coding propos
 made in a project must be confirmed for that project. Profile text cannot
 authorize execution or change the project check.
 
+### Find work that needs you
+
+Open **Needs you** to see recent goals that need recovery, a decision on review
+findings, or patch review. Open a goal there to inspect its evidence and use the
+existing review actions. The list covers the same latest 100 goals as the local
+task history and updates as the service reports new state. Approved patches drop
+out of the list.
+
 ### Connect the staging integrations
 
 - In **Connections → Slack**, enter the Slack pilot enrollment code and
