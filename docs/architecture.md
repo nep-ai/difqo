@@ -45,7 +45,7 @@ flowchart LR
     WorkerHelper -->|"Build the image and use the Codex device sign-in"| Runtime
     WorkerHelper -->|"Run the selected sample in a disposable repository"| Worker
     Server -->|"Connect and sync through the same scoped intake"| GitHubIntake
-    Server -->|"Enroll, link and poll the official Slack DM"| OfficialSlack["Official Connections Slack relay"]
+    Server -->|"Enroll, link, poll and optionally send attention notices"| OfficialSlack["Official Connections Slack relay"]
     OfficialSlack -->|"Optional relay delivery to the confirmed operator DM"| SlackAPI["Slack API"]
     Browser -->|"Select a project and start an approved specialist revision"| Server
     Operator -->|"Register checkout bindings"| Server

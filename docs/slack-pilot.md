@@ -247,6 +247,11 @@ For the outbound attention pilot, newly paired DMs retain the encrypted bot
 token on the relay. Existing pairings require a new connection to participate.
 The relay records notice IDs and delivery timestamps until retirement and
 clears the delivery token and receipts when the pairing is retired.
+With the relay pilot enabled and a new DM pairing connected, open
+**Connections → Slack → Enable Slack alerts**. The local service sends only
+new attention items to that DM, including when the browser is closed. Goals
+and evidence remain in Difqo. The relay sends a local goal number and the
+reason it needs attention. Turn alerts off from the same control.
 See [ADR 0018](adr/0018-slack-attention-delivery.md).
 
 Run maintenance and restores from an authorized maintenance container in the

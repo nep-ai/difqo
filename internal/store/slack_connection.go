@@ -11,14 +11,18 @@ import (
 var ErrSlackTransition = errors.New("Slack connection changed or cannot perform that action")
 
 type SlackPairing struct {
-	ID           string    `json:"id"`
-	Proof        string    `json:"proof"`
-	Relay        string    `json:"relay"`
-	Expires      time.Time `json:"expires"`
-	State        string    `json:"state"`
-	Workspace    string    `json:"workspace,omitempty"`
-	Installed    string    `json:"installed,omitempty"`
-	RelayClaimed bool      `json:"relay_claimed,omitempty"`
+	ID                   string    `json:"id"`
+	Proof                string    `json:"proof"`
+	Relay                string    `json:"relay"`
+	Expires              time.Time `json:"expires"`
+	State                string    `json:"state"`
+	Workspace            string    `json:"workspace,omitempty"`
+	Installed            string    `json:"installed,omitempty"`
+	RelayClaimed         bool      `json:"relay_claimed,omitempty"`
+	AttentionEnabled     bool      `json:"attention_enabled,omitempty"`
+	AttentionCursor      int64     `json:"attention_cursor,omitempty"`
+	AttentionUnconfirmed bool      `json:"attention_unconfirmed,omitempty"`
+	AttentionUnavailable bool      `json:"attention_unavailable,omitempty"`
 
 	Operator string       `json:"operator,omitempty"`
 	Binding  SlackBinding `json:"binding"`

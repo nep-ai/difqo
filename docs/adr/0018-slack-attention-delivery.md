@@ -7,7 +7,12 @@ existing pairing proof. It accepts a notice ID, goal ID, and known attention
 reason. It formats a fixed plain-text message and posts to the paired operator
 DM. The caller supplies neither message text nor destination. The pilot uses
 the bot's existing [`chat:write` permission](https://docs.slack.dev/reference/methods/chat.postMessage/).
-The local sender and its opt-in controls are a subsequent change.
+The operator explicitly enables delivery for the linked DM in Connections.
+The local service starts at the current attention record and sends new open
+records using a stable ID. It persists progress with the pairing. Opt-out
+and disconnect serialize with the local send. A 202 advances progress while
+showing an unconfirmed-delivery status. A failed HTTP exchange retries with
+the same ID, relying on the relay's durable reservation.
 
 When the relay feature is enabled during pairing, preserve the bot token
 encrypted under the existing pairing and workspace scope. Disable the route

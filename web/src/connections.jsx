@@ -181,6 +181,15 @@ function Slack({ request, open }) {
     {((activePair && (view.verified_operator || enrolledPairing === view.pairing_id)) ||
       ['ready_to_link', 'connected', 'claim_rejected', 'reconnecting'].includes(state)) &&
       <button className="subtle connection-secondary" disabled={busy} onClick={() => perform('disconnect')}>Disconnect Slack</button>}
+    {view?.mode === 'official' && ['connected', 'reconnecting'].includes(state) && <>
+      <p>Send new Needs you alerts to this private DM while Difqo is running, even with the browser closed.</p>
+      <button type="button" className="subtle" disabled={busy || (!view.attention_enabled && state !== 'connected')}
+        onClick={() => perform(view.attention_enabled ? 'disable_attention' : 'enable_attention')}>
+        {view.attention_enabled ? 'Turn off Slack alerts' : 'Enable Slack alerts'}
+      </button>
+      {view.attention_unconfirmed && <p role="status">Slack did not confirm a delivery. Check the DM or open Needs you.</p>}
+      {view.attention_unavailable && <p role="status">Slack alerts are paused. Reconnect through an attention-enabled relay.</p>}
+    </>}
     {state === 'connected' && <p>{view.plain_text
       ? 'Send a coding goal as plain text in the linked DM.'
       : <>Start your message with <code>goal </code> to submit a coding goal.</>}

@@ -95,7 +95,10 @@ func (c *Connections) sync(ctx context.Context) error {
 		_, err := c.finishClaim(ctx, state)
 		return err
 	}
-	return c.receive(ctx, state)
+	if err := c.receive(ctx, state); err != nil {
+		return err
+	}
+	return c.deliverAttention(ctx, state)
 }
 
 func (c *Connections) receive(ctx context.Context, state store.SlackConnection) error {
