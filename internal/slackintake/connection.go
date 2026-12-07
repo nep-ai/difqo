@@ -25,17 +25,20 @@ type Connections struct {
 }
 
 type ConnectionView struct {
-	PlainText    bool                `json:"plain_text,omitempty"`
-	RequiresCode bool                `json:"requires_code,omitempty"`
-	Mode         string              `json:"mode"`
-	Generation   int64               `json:"generation"`
-	State        string              `json:"state"`
-	OAuthURL     string              `json:"oauth_url,omitempty"`
-	PairingID    string              `json:"pairing_id,omitempty"`
-	Workspace    string              `json:"verified_workspace,omitempty"`
-	Operator     string              `json:"verified_operator,omitempty"`
-	Installed    string              `json:"installed_workspace,omitempty"`
-	Binding      *store.SlackBinding `json:"binding,omitempty"`
+	AttentionEnabled     bool                `json:"attention_enabled,omitempty"`
+	AttentionUnconfirmed bool                `json:"attention_unconfirmed,omitempty"`
+	AttentionUnavailable bool                `json:"attention_unavailable,omitempty"`
+	PlainText            bool                `json:"plain_text,omitempty"`
+	RequiresCode         bool                `json:"requires_code,omitempty"`
+	Mode                 string              `json:"mode"`
+	Generation           int64               `json:"generation"`
+	State                string              `json:"state"`
+	OAuthURL             string              `json:"oauth_url,omitempty"`
+	PairingID            string              `json:"pairing_id,omitempty"`
+	Workspace            string              `json:"verified_workspace,omitempty"`
+	Operator             string              `json:"verified_operator,omitempty"`
+	Installed            string              `json:"installed_workspace,omitempty"`
+	Binding              *store.SlackBinding `json:"binding,omitempty"`
 }
 
 func connectionView(s store.SlackConnection) ConnectionView {
@@ -45,6 +48,11 @@ func connectionView(s store.SlackConnection) ConnectionView {
 	}
 	if p := s.Pairing; p != nil {
 		v.State, v.PairingID, v.Workspace, v.Operator, v.Installed = p.State, p.ID, p.Workspace, p.Operator, p.Installed
+		if s.Mode == "official" {
+			v.AttentionEnabled = p.AttentionEnabled
+			v.AttentionUnconfirmed = p.AttentionUnconfirmed
+			v.AttentionUnavailable = p.AttentionUnavailable
+		}
 		if v.State == "ready_to_link" || s.Mode == "official" {
 			v.Binding = &p.Binding
 		}

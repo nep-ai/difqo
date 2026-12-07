@@ -3,6 +3,7 @@ package slackintake
 import (
 	"context"
 	"crypto/x509"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -117,7 +118,8 @@ func trustTestRelay(c *Connections, relay *httptest.Server) *http.Transport {
 	return transport
 }
 
-func TestHTTPSRelayDelivery(t *testing.T) {
+func isolatedSlackDatabase(t *testing.T) *sql.DB {
+	t.Helper()
 	dsn := os.Getenv("DIFQO_SLACK_DELIVERY_TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("set DIFQO_SLACK_DELIVERY_TEST_DATABASE_URL to a migrated disposable local database")
@@ -128,15 +130,15 @@ func TestHTTPSRelayDelivery(t *testing.T) {
 		t.Fatal("invalid Slack test database configuration")
 	}
 	admin := stdlib.OpenDB(*cfg)
-	defer admin.Close()
+	t.Cleanup(func() { admin.Close() })
 	schema := fmt.Sprintf("difqo_https_test_%d", time.Now().UnixNano())
 	if _, err := admin.ExecContext(ctx, "CREATE SCHEMA "+schema); err != nil {
 		t.Fatal(err)
 	}
-	defer admin.ExecContext(context.Background(), "DROP SCHEMA "+schema+" CASCADE")
+	t.Cleanup(func() { admin.ExecContext(context.Background(), "DROP SCHEMA "+schema+" CASCADE") })
 	cfg.RuntimeParams["search_path"] = schema
 	db := stdlib.OpenDB(*cfg)
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
 	migrations, err := filepath.Glob("../../migrations/*.sql")
 	if err != nil || len(migrations) == 0 {
 		t.Fatal("could not locate migrations")
@@ -150,6 +152,12 @@ func TestHTTPSRelayDelivery(t *testing.T) {
 			t.Fatalf("%s: %v", migration, err)
 		}
 	}
+	return db
+}
+
+func TestHTTPSRelayDelivery(t *testing.T) {
+	db := isolatedSlackDatabase(t)
+	ctx := t.Context()
 	tasks := store.Tasks{DB: db}
 	binding := store.SlackBinding{AppID: "AHTTPS", WorkspaceID: "THTTPS", OperatorID: "UHTTPS", ChannelID: "DHTTPS"}
 	event := Delivery{EventID: "EvHTTPS", Goal: "inspect the HTTPS fixture"}

@@ -23,6 +23,29 @@ var attentionReasons = map[string]string{
 	"review_patch":       "Review the checked changes",
 }
 
+func (p pairing) allowsAttention() bool {
+	return p.claimed && !p.terminal() && dmID.MatchString(p.channel) && len(p.deliveryToken) > 0
+}
+
+func (r *relay) attentionReady(w http.ResponseWriter, req *http.Request) {
+	id, proof, ok := pairingAuth(req)
+	if !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	err := r.pairings.owned(req.Context(), id, proof, false, func(_ pgx.Tx, p pairing) error {
+		if !p.allowsAttention() {
+			return errPairingState
+		}
+		return nil
+	})
+	if err != nil {
+		pairingError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (r *relay) attention(w http.ResponseWriter, req *http.Request) {
 	id, proof, ok := pairingAuth(req)
 	if !ok {
@@ -72,7 +95,7 @@ func (r *relay) attention(w http.ResponseWriter, req *http.Request) {
 
 func (s pairingStore) reserveAttention(ctx context.Context, id, proof, notice string) (reserved, delivered bool, err error) {
 	err = s.owned(ctx, id, proof, false, func(tx pgx.Tx, p pairing) error {
-		if !p.claimed || p.terminal() || !dmID.MatchString(p.channel) || len(p.deliveryToken) == 0 {
+		if !p.allowsAttention() {
 			return errPairingState
 		}
 		err := tx.QueryRow(ctx, `
@@ -104,7 +127,7 @@ func (r *relay) sendAttention(ctx context.Context, id, proof, notice, message st
 	s := r.pairings
 	var revoked bool
 	err = s.owned(ctx, id, proof, false, func(tx pgx.Tx, p pairing) error {
-		if !p.claimed || p.terminal() || !dmID.MatchString(p.channel) || len(p.deliveryToken) == 0 {
+		if !p.allowsAttention() {
 			return errPairingState
 		}
 		token, err := s.tokens.Open(nil, nil, p.deliveryToken, s.tokenScope(id, p.workspace))

@@ -96,6 +96,7 @@ func newRelay(db *pgxpool.Pool, tokenKey [32]byte, origin, slackOrigin, clientID
 		mux.HandleFunc("POST /slack/enroll", r.enroll)
 		if pilot.attentionDelivery {
 			r.pairings.attentionDelivery = true
+			mux.HandleFunc("HEAD /pairings/{id}/attention", r.attentionReady)
 			mux.HandleFunc("POST /pairings/{id}/attention", r.attention)
 		}
 	}

@@ -91,6 +91,7 @@ func TestHostedSlackPilot(t *testing.T) {
 		sendWebhook(t, f.server.Client(), req, status)
 	}
 	notice := randomSecret()
+	f.request("HEAD", path+"/attention", f.proof, nil, http.StatusConflict, nil)
 	sendAttention(f.proof, notice, "", http.StatusConflict)
 	sendAttention(randomSecret(), notice, "", http.StatusUnauthorized)
 	sendAttention(f.proof, notice, `,"channel":"DOTHER"`, http.StatusBadRequest)
@@ -101,6 +102,7 @@ func TestHostedSlackPilot(t *testing.T) {
 		t.Fatal("unclaimed binding queued an event")
 	}
 	f.claim(*ready.Binding, f.proof, http.StatusNoContent)
+	f.request("HEAD", path+"/attention", f.proof, nil, http.StatusNoContent, nil)
 	sendAttention(f.proof, notice, "", http.StatusNoContent)
 	sendAttention(f.proof, notice, "", http.StatusNoContent)
 	if f.attentionCalls.Load() != 1 {

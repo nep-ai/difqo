@@ -17,7 +17,7 @@ func registerSlackConnection(router *http.ServeMux, connections *slackintake.Con
 		switch {
 		case errors.Is(err, slackintake.ErrEnrollmentCode):
 			http.Error(w, err.Error(), http.StatusBadRequest)
-		case errors.Is(err, store.ErrSlackTransition):
+		case errors.Is(err, store.ErrSlackTransition), errors.Is(err, slackintake.ErrAttentionUnavailable):
 			http.Error(w, err.Error(), http.StatusConflict)
 		case errors.Is(err, slackintake.ErrRelayUnavailable):
 			writeJSON(w, http.StatusBadGateway, view)
@@ -63,6 +63,8 @@ func registerSlackConnection(router *http.ServeMux, connections *slackintake.Con
 			view, err = connections.Confirm(r.Context(), in.PairingID, in.Binding)
 		case "disconnect":
 			view, err = connections.Disconnect(r.Context(), in.Generation, in.PairingID)
+		case "enable_attention", "disable_attention":
+			view, err = connections.SetAttention(r.Context(), in.Generation, in.PairingID, in.Action == "enable_attention")
 		case "enable_private":
 			view, err = connections.EnablePrivate(r.Context(), in.Generation)
 		default:

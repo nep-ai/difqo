@@ -84,3 +84,19 @@ func (s Tasks) OpenChiefAttention(ctx context.Context) ([]ChiefAttention, error)
 	}
 	return items, rows.Err()
 }
+
+// LatestChiefAttention returns the baseline for new delivery subscriptions.
+func (s Tasks) LatestChiefAttention(ctx context.Context) (int64, error) {
+	var id int64
+	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(max(id), 0) FROM chief_attention`).Scan(&id)
+	return id, err
+}
+
+func (s Tasks) NextChiefAttention(ctx context.Context, after int64) (ChiefAttention, error) {
+	var item ChiefAttention
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT id, task_id, reason, created_at FROM chief_attention
+		WHERE resolved_at IS NULL AND id > $1 ORDER BY id LIMIT 1`, after).
+		Scan(&item.ID, &item.TaskID, &item.Reason, &item.CreatedAt)
+	return item, err
+}
