@@ -32,7 +32,7 @@ flowchart LR
     SlackBinding -->|"Save event identity and local task atomically"| Postgres
     Browser -->|"Save decisions, submit text and attachments, and review patches over loopback HTTP"| Server["difqo server"]
     Browser -->|"Send a message or file to Chief of Staff"| Server
-    Server -->|"Persist the conversation and one active turn lease"| Postgres
+    Server -->|"Persist project-scoped turns and one active turn lease"| Postgres
     Server -->|"Run a conversation turn with no project checkout"| ChiefRuntime["Isolated Chief of Staff Codex turn"]
     Browser -->|"Register a checkout and trusted check, then confirm the project"| Server
     Server -->|"Pin project binding and saved decision in the coding queue"| Postgres
@@ -114,8 +114,11 @@ configuration without registering a local database job. See
 The Go server can serve the built React app and API on the same loopback origin.
 The installed Mac's main composer sends text and files to a one-to-one Chief of
 Staff conversation. The local API persists each turn and its reply in
-PostgreSQL. Codex receives recent completed turns as context in an isolated,
-empty workspace. Chief of Staff can ask about files sent on their own. The
+PostgreSQL. Before a project conversation starts, the API binds its turn to
+the registered project ID and binding. Codex receives the local profile and
+recent completed turns for that scope in an isolated, empty workspace. The
+general conversation retains earlier unscoped turns. See
+[ADR 0016](adr/0016-project-scoped-chief-conversation.md). Chief of Staff can ask about files sent on their own. The
 existing coding goal action in Project tools uses task intake. The browser mixes
 saved conversation turns and coding goals by creation time, polls for state
 changes, and expands available worker artifacts in a project file.

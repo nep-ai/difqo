@@ -536,7 +536,10 @@ function ProjectProfiles({ catalog }) {
 }
 
 function ConfirmProject({ turn, addTask, projectCatalog }) {
-  const { projects, canAdd, load, readError, onAdded } = projectCatalog
+  const { projects: catalogProjects, canAdd, load, readError, onAdded } = projectCatalog
+  const projects = turn.project_id
+    ? catalogProjects?.filter(item => item.id === turn.project_id) ?? null
+    : catalogProjects
   const [project, setProject] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -575,10 +578,11 @@ function ConfirmProject({ turn, addTask, projectCatalog }) {
     {projects === null && (readError
       ? <p role="alert">{readError} <button type="button" onClick={load}>Reload projects</button></p>
       : <p role="status">Loading projects…</p>)}
-    {projects?.length === 0 && !canAdd && <p>This service has no eligible projects. Configure its
+    {turn.project_id && projects?.length === 0 && <p>This project has no configured coding check.</p>}
+    {!turn.project_id && projects?.length === 0 && !canAdd && <p>This service has no eligible projects. Configure its
       {' '}<a href="https://github.com/nep-ai/difqo/blob/main/docs/macos-pilot.md#run-a-coding-request-on-a-project">project catalog</a>.
     </p>}
-    {canAdd && <AddProject onSaved={saved => {
+    {!turn.project_id && canAdd && <AddProject onSaved={saved => {
       onAdded(saved)
       setProject(saved.id)
     }} />}
@@ -611,7 +615,7 @@ function ChiefTurn({ turn, addTask, projectCatalog }) {
   </>
 }
 
-function Chat({ goals, chiefTurns, chiefAvailable, connection, submit, addTask, setupDialog, setupOpen, openSetup, closeSetup }) {
+function Chat({ goals, chiefTurns, chiefAvailable, connection, scope, scopeUnavailable, selectScope, submit, addTask, setupDialog, setupOpen, openSetup, closeSetup }) {
   const [catalog, setCatalog] = useState({ projects: null, canAdd: false })
   const [catalogError, setCatalogError] = useState('')
   const loadingCatalog = useRef(false)
@@ -629,6 +633,9 @@ function Chat({ goals, chiefTurns, chiefAvailable, connection, submit, addTask, 
       loadingCatalog.current = false
     }
   }
+  useEffect(() => {
+    if (chiefAvailable) loadCatalog()
+  }, [chiefAvailable])
   const projectCatalog = { ...catalog, load: loadCatalog, readError: catalogError, onAdded(saved) {
     setCatalog(current => ({
       ...current,
@@ -652,6 +659,8 @@ function Chat({ goals, chiefTurns, chiefAvailable, connection, submit, addTask, 
   const openedHistory = useRef(false)
   const latest = goals.at(-1)?.id
   const latestChief = chiefTurns.at(-1)
+  const scopeValue = scope ? scope.id + ':' + scope.binding : ''
+  const selectedProject = catalog.profiles?.some(project => project.id + ':' + project.binding === scopeValue)
   const useChief = chiefAvailable === true && !codingGoal
   const chiefBusy = useChief && latestChief?.state === 'running'
 
@@ -678,7 +687,7 @@ function Chat({ goals, chiefTurns, chiefAvailable, connection, submit, addTask, 
 
   async function send(event) {
     event.preventDefault()
-    if (sending || chiefBusy || chiefAvailable === null || connection !== 'ready') return
+    if (sending || chiefBusy || scopeUnavailable || chiefAvailable === null || connection !== 'ready') return
     if (!draft.trim() && (!useChief || files.length === 0)) {
       if (files.length) setError('What would you like Chief of Staff to do with these files?')
       return
@@ -709,11 +718,29 @@ function Chat({ goals, chiefTurns, chiefAvailable, connection, submit, addTask, 
 
   return <main className="chat" aria-labelledby="conversation-title">
     <h1 id="conversation-title" className="sr-only">Chief of Staff conversation</h1>
+    {chiefAvailable && <div className="conversation-project">
+      <label htmlFor="conversation-project">Conversation</label>
+      <select id="conversation-project" value={scopeValue}
+        disabled={sending || !!draft.trim() || files.length > 0}
+        onChange={event => {
+          selectScope(catalog.profiles?.find(project => project.id + ':' + project.binding === event.target.value) ?? null)
+          setCodingGoal(false)
+          setError('')
+        }}>
+        <option value="">General</option>
+        {scope && !selectedProject && <option value={scopeValue} disabled>{scope.name}</option>}
+        {catalog.profiles?.map(project => <option key={project.id} value={project.id + ':' + project.binding}>{project.name}</option>)}
+      </select>
+      {(scopeUnavailable || catalogError) && <span role="status">
+        {scopeUnavailable ? 'This project binding is no longer available. Choose a conversation to continue.' : catalogError}
+        {' '}<button type="button" onClick={loadCatalog}>Reload projects</button>
+      </span>}
+    </div>}
     <details className="chat-tools">
       <summary>Project tools</summary>
       <div className="actions">
         <ProjectDecision dialog={decisionDialog} />
-        {chiefAvailable && <button className="subtle" type="button" aria-pressed={codingGoal} disabled={sending}
+        {chiefAvailable && !scope && <button className="subtle" type="button" aria-pressed={codingGoal} disabled={sending}
           onClick={() => { setCodingGoal(value => !value); composer.current?.focus() }}>Queue a coding goal</button>}
         <button className="subtle" type="button" ref={specialistTrigger} aria-expanded={showSpecialists}
           onClick={() => setShowSpecialists(open => !open)}>Specialists</button>
@@ -771,13 +798,13 @@ function Chat({ goals, chiefTurns, chiefAvailable, connection, submit, addTask, 
               event.target.value = ''
             }} />
             <button type="button" className="subtle" disabled={sending} onClick={() => filePicker.current.click()}>Attach</button>
-            <button className="primary" disabled={(!draft.trim() && files.length === 0) || sending || chiefBusy || chiefAvailable === null || connection !== 'ready'}>{sending ? 'Sending…' : 'Send'}</button>
+            <button className="primary" disabled={(!draft.trim() && files.length === 0) || sending || chiefBusy || scopeUnavailable || chiefAvailable === null || connection !== 'ready'}>{sending ? 'Sending…' : 'Send'}</button>
           </div>
         </div>
       </form>
     </div>
     <Connections dialog={setupDialog} open={setupOpen} onClose={closeSetup} request={request}
-      sandboxGuide={sandboxGuide} sampleDisabled={sending || !!draft.trim() || files.length > 0} onSample={() => {
+      sandboxGuide={sandboxGuide} sampleDisabled={!!scope || sending || !!draft.trim() || files.length > 0} onSample={() => {
         setDraft(sampleGoal)
         setCodingGoal(true)
         setupDialog.current.close()
@@ -786,7 +813,18 @@ function Chat({ goals, chiefTurns, chiefAvailable, connection, submit, addTask, 
   </main>
 }
 
+const conversationPreference = 'difqo.chief.conversation'
+
 function App() {
+  const [scope, setScope] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(conversationPreference))
+      return saved?.id && saved?.binding && saved?.name ? saved : null
+    } catch {
+      return null
+    }
+  })
+  const [scopeUnavailable, setScopeUnavailable] = useState(false)
   const [connection, setConnection] = useState('checking')
   const [goals, setGoals] = useState([])
   const [chiefTurns, setChiefTurns] = useState([])
@@ -799,16 +837,32 @@ function App() {
     setupDialog.current.showModal()
   }
 
+  function selectScope(project) {
+    generation.current++
+    setChiefTurns([])
+    setScopeUnavailable(false)
+    setConnection('checking')
+    setScope(project)
+    try {
+      if (project) localStorage.setItem(conversationPreference, JSON.stringify(project))
+      else localStorage.removeItem(conversationPreference)
+    } catch {
+      // The selected scope remains available for this page.
+    }
+  }
+
   useEffect(() => {
     const controller = new AbortController()
+    const query = scope ? '?' + new URLSearchParams({ project_id: scope.id, project_binding: scope.binding }) : ''
     let timer
     async function refresh() {
       const current = generation.current
       try {
         const [response, conversation] = await Promise.all([
           request('/tasks', { signal: controller.signal }),
-          request('/chief/conversation', { signal: controller.signal }).catch(error => {
+          request('/chief/conversation' + query, { signal: controller.signal }).catch(error => {
             if (error instanceof RequestError && error.status === 404) return null
+            if (error instanceof RequestError && error.status === 409 && scope) return false
             throw error
           }),
         ])
@@ -818,7 +872,8 @@ function App() {
         if (!controller.signal.aborted && current === generation.current) {
           setGoals(recent.toReversed())
           setChiefTurns(turns.toReversed())
-          setChiefAvailable(!!conversation)
+          setChiefAvailable(conversation !== null)
+          setScopeUnavailable(conversation === false)
           setConnection('ready')
         }
       } catch {
@@ -832,13 +887,14 @@ function App() {
       controller.abort()
       clearTimeout(timer)
     }
-  }, [])
+  }, [scope])
 
   async function submit(goal, attachments, useChief, requestID) {
     const response = await request(useChief ? '/chief/conversation' : '/tasks', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(useChief ? { text: goal, attachments, request_id: requestID } : { goal, attachments }),
+      body: JSON.stringify(useChief ? { text: goal, attachments, request_id: requestID,
+        ...(scope && { project_id: scope.id, project_binding: scope.binding }) } : { goal, attachments }),
     })
     const saved = await response.json()
     if (useChief) {
@@ -865,7 +921,8 @@ function App() {
       </div>
     </header>
     {connection === 'offline' && <p className="connection-note" role="status">Couldn’t reach the local service. Check that Difqo and PostgreSQL are running. This page reconnects automatically.</p>}
-    <Chat goals={goals} chiefTurns={chiefTurns} chiefAvailable={chiefAvailable} connection={connection} submit={submit} addTask={addTask} setupDialog={setupDialog}
+    <Chat goals={scope ? goals.filter(goal => goal.chief_project?.id === scope.id && goal.chief_project.binding === scope.binding) : goals}
+      scope={scope} scopeUnavailable={scopeUnavailable} selectScope={selectScope} chiefTurns={chiefTurns} chiefAvailable={chiefAvailable} connection={connection} submit={submit} addTask={addTask} setupDialog={setupDialog}
       setupOpen={setupOpen} openSetup={openSetup} closeSetup={() => setSetupOpen(false)} />
   </div>
 }

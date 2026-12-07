@@ -20,17 +20,18 @@ func (s Tasks) ConfirmChiefProject(ctx context.Context, turnID int64, project Sp
 	defer tx.Rollback()
 
 	var goal string
+	var scope ChiefScope
 	var files, metadata []byte
 	var hasFiles bool
 	err = tx.QueryRowContext(ctx, `
-		SELECT COALESCE(proposed_goal, ''), attachments, attachment_metadata,
+		SELECT COALESCE(proposed_goal, ''), attachments, attachment_metadata, project_id, project_binding,
 			CASE WHEN jsonb_typeof(attachments) = 'array' THEN jsonb_array_length(attachments) > 0 ELSE false END
 		FROM chief_conversation_turns WHERE id = $1 AND state = 'completed'
-		FOR UPDATE`, turnID).Scan(&goal, &files, &metadata, &hasFiles)
+		FOR UPDATE`, turnID).Scan(&goal, &files, &metadata, &scope.ProjectID, &scope.Binding, &hasFiles)
 	if err != nil {
 		return Task{}, err
 	}
-	if goal == "" {
+	if goal == "" || (scope.ProjectID != "" && (scope.ProjectID != project.ID || scope.Binding != project.Binding)) {
 		return Task{}, ErrChiefProjectConflict
 	}
 	task, err := scanTask(tx.QueryRowContext(ctx, taskQuery+
@@ -51,8 +52,8 @@ func (s Tasks) ConfirmChiefProject(ctx context.Context, turnID int64, project Sp
 		err := tx.QueryRowContext(ctx, `
 			SELECT attachments, attachment_metadata FROM (
 				SELECT message, attachments, attachment_metadata
-				FROM chief_conversation_turns WHERE id < $1 AND state = 'completed' ORDER BY id DESC LIMIT 1
-			) previous WHERE message = ''`, turnID).Scan(&files, &metadata)
+				FROM chief_conversation_turns WHERE id < $1 AND state = 'completed' AND project_id = $2 AND project_binding = $3 ORDER BY id DESC LIMIT 1
+			) previous WHERE message = ''`, turnID, scope.ProjectID, scope.Binding).Scan(&files, &metadata)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return Task{}, err
 		}

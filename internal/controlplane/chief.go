@@ -19,8 +19,24 @@ var chatRequestID = regexp.MustCompile(`^[a-f0-9-]{36}$`)
 
 func registerChief(router *http.ServeMux, tasks store.Tasks, projects func() []store.SpecialistProject, add func(string, string, string) (store.SpecialistProject, error), talk func(context.Context, []store.ChatTurn, store.ChatTurn) (store.ChiefAnswer, error)) {
 	registerChiefProjects(router, tasks, projects, add)
+	resolve := func(scope store.ChiefScope) (store.SpecialistProject, bool) {
+		if scope == (store.ChiefScope{}) {
+			return store.SpecialistProject{}, true
+		}
+		for _, project := range projects() {
+			if project.ID == scope.ProjectID && project.Binding != "" && project.Binding == scope.Binding {
+				return project, true
+			}
+		}
+		return store.SpecialistProject{}, false
+	}
 	router.HandleFunc("GET /chief/conversation", func(w http.ResponseWriter, r *http.Request) {
-		turns, err := tasks.ChiefTurns(r.Context())
+		scope := store.ChiefScope{ProjectID: r.URL.Query().Get("project_id"), Binding: r.URL.Query().Get("project_binding")}
+		if _, ok := resolve(scope); !ok {
+			http.Error(w, "Select the current project again.", http.StatusConflict)
+			return
+		}
+		turns, err := tasks.ChiefTurns(r.Context(), scope)
 		if err != nil {
 			storeError(w, err)
 			return
@@ -30,6 +46,7 @@ func registerChief(router *http.ServeMux, tasks store.Tasks, projects func() []s
 	})
 	router.HandleFunc("POST /chief/conversation", func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
+			store.ChiefScope
 			RequestID string             `json:"request_id"`
 			Text      string             `json:"text"`
 			Files     []store.Attachment `json:"attachments,omitempty"`
@@ -47,9 +64,23 @@ func registerChief(router *http.ServeMux, tasks store.Tasks, projects func() []s
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		message := store.ChatTurn{Text: input.Text, Attachments: input.Files}
+		project, ok := resolve(input.ChiefScope)
+		if !ok {
+			http.Error(w, "Select the current project again.", http.StatusConflict)
+			return
+		}
+		message := store.ChatTurn{ChiefScope: input.ChiefScope, Text: input.Text, Attachments: input.Files}
+		if project.ID != "" {
+			profile, err := tasks.ChiefProfile(r.Context(), project)
+			if err != nil {
+				storeError(w, err)
+				return
+			}
+			message.Profile = &profile
+			message.ProjectName = project.Name
+		}
 		saved, started, err := tasks.StartChiefTurn(r.Context(), input.RequestID, message)
-		if errors.Is(err, store.ErrChatBusy) {
+		if errors.Is(err, store.ErrChatBusy) || errors.Is(err, store.ErrChatScope) {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
@@ -87,7 +118,7 @@ func finishChief(tasks store.Tasks, talk func(context.Context, []store.ChatTurn,
 }
 
 func runChief(ctx context.Context, tasks store.Tasks, talk func(context.Context, []store.ChatTurn, store.ChatTurn) (store.ChiefAnswer, error), id int64, message store.ChatTurn) (store.ChiefAnswer, error) {
-	turns, err := tasks.ChiefTurns(ctx)
+	turns, err := tasks.ChiefTurns(ctx, message.ChiefScope)
 	if err != nil {
 		return store.ChiefAnswer{}, err
 	}
