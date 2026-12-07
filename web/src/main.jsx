@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/geist/wght.css'
 import '@fontsource/barlow-condensed/latin-600.css'
+import { ProjectMilestones } from './milestones.jsx'
 import { Specialists } from './specialists.jsx'
 import { Connections, RunSample } from './connections.jsx'
 import './style.css'
@@ -707,6 +708,7 @@ function Chat({ goals, chiefTurns, chiefAvailable, connection, scope, scopeUnava
     }))
   } }
   const [draft, setDraft] = useState('')
+  const [savingMilestone, setSavingMilestone] = useState(false)
   const [codingGoal, setCodingGoal] = useState(false)
   const requestID = useRef(null)
   const [files, setFiles] = useState([])
@@ -784,7 +786,7 @@ function Chat({ goals, chiefTurns, chiefAvailable, connection, scope, scopeUnava
     {chiefAvailable && <div className="conversation-project">
       <label htmlFor="conversation-project">Conversation</label>
       <select id="conversation-project" value={scopeValue}
-        disabled={sending || !!draft.trim() || files.length > 0}
+        disabled={sending || savingMilestone || !!draft.trim() || files.length > 0}
         onChange={event => {
           selectScope(catalog.profiles?.find(project => project.id + ':' + project.binding === event.target.value) ?? null)
           setCodingGoal(false)
@@ -799,6 +801,8 @@ function Chat({ goals, chiefTurns, chiefAvailable, connection, scope, scopeUnava
         {' '}<button type="button" onClick={loadCatalog}>Reload projects</button>
       </span>}
     </div>}
+    {scope && !scopeUnavailable && <ProjectMilestones key={scopeValue} project={scope}
+      request={request} saving={savingMilestone} setSaving={setSavingMilestone} />}
     <details className="chat-tools">
       <summary>Project tools</summary>
       <div className="actions">

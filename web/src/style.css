@@ -196,3 +196,10 @@ dialog p { margin: 9px 0 15px; }
 .needs-you li button { max-width: 100%; text-align: left; overflow-wrap: anywhere; }
 .needs-you-dialog { width: min(calc(100% - 28px), 680px); max-height: calc(100dvh - 28px); }
 .needs-you-dialog > .actions { justify-content: space-between; margin-bottom: 10px; }
+
+.project-milestones { margin: 8px 0; }
+.project-milestones ul { list-style: none; margin: 8px 0; padding: 0; }
+.project-milestones li { border-top: 1px solid var(--line); padding: 8px 0; overflow-wrap: anywhere; }
+.project-milestones small { color: var(--muted); }
+.project-milestones .milestone-heading { margin-top: 0; }
+.milestone-status { display: grid; gap: 4px; }
