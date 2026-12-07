@@ -23,7 +23,7 @@ func TestHostedSlackPilot(t *testing.T) {
 	provider, err := newPilot(f.db, PilotConfig{
 		Origin: "https://" + f.server.Listener.Addr().String(),
 		AppID:  f.appID, ClientID: testClient, ClientSecret: testSecret, SigningSecret: testSigningSecret,
-		WorkspaceID: testWorkspace, OperatorID: testOperator, EnrollmentToken: enrollment, TokenKey: f.tokenKey,
+		WorkspaceID: testWorkspace, OperatorID: testOperator, EnrollmentToken: enrollment, TokenKey: f.tokenKey, AttentionDelivery: true,
 	}, f.slack.URL)
 	if err != nil {
 		t.Fatal(err)
@@ -80,6 +80,20 @@ func TestHostedSlackPilot(t *testing.T) {
 	if ready.Binding == nil || ready.Binding.OperatorID != testOperator {
 		t.Fatal("expected only the approved operator to bind")
 	}
+	sendAttention := func(proof, notice, extra string, status int) {
+		t.Helper()
+		raw := `{"notice_id":"` + notice + `","task_id":42,"reason":"worker_blocked"` + extra + `}`
+		req, err := http.NewRequest("POST", f.server.URL+path+"/attention", strings.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+proof)
+		sendWebhook(t, f.server.Client(), req, status)
+	}
+	notice := randomSecret()
+	sendAttention(f.proof, notice, "", http.StatusConflict)
+	sendAttention(randomSecret(), notice, "", http.StatusUnauthorized)
+	sendAttention(f.proof, notice, `,"channel":"DOTHER"`, http.StatusBadRequest)
 	event := f.fixtureEvent()
 	event.Event.Text = "Review the fixture change."
 	f.webhook(event, http.StatusOK)
@@ -87,6 +101,24 @@ func TestHostedSlackPilot(t *testing.T) {
 		t.Fatal("unclaimed binding queued an event")
 	}
 	f.claim(*ready.Binding, f.proof, http.StatusNoContent)
+	sendAttention(f.proof, notice, "", http.StatusNoContent)
+	sendAttention(f.proof, notice, "", http.StatusNoContent)
+	if f.attentionCalls.Load() != 1 {
+		t.Fatal("duplicate notice was sent to Slack")
+	}
+	shiftReservations := func(seconds int) {
+		t.Helper()
+		if _, err := f.db.Exec(t.Context(), `
+			UPDATE slack_relay_attention_receipts
+			SET reserved_at = clock_timestamp() + make_interval(secs => $3::integer)
+			WHERE app_id = $1 AND pairing_id = $2`, f.appID, f.id, seconds); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Keep the fixture inside the rate-limit window even on a delayed runner.
+	shiftReservations(3600)
+	sendAttention(f.proof, randomSecret(), "", http.StatusTooManyRequests)
+
 	unlinked := event
 	unlinked.Event.User = testAdmin
 	f.webhook(unlinked, http.StatusOK)
@@ -102,10 +134,27 @@ func TestHostedSlackPilot(t *testing.T) {
 		t.Fatalf("unexpected pilot delivery: %+v", batch)
 	}
 	f.request("PUT", path+"/events/"+event.EventID, f.proof, nil, http.StatusNoContent, nil)
+
+	shiftReservations(-2)
+	f.attentionFailure.Store(1)
+	uncertain := randomSecret()
+	sendAttention(f.proof, uncertain, "", http.StatusAccepted)
+	sendAttention(f.proof, uncertain, "", http.StatusAccepted)
+	if f.attentionCalls.Load() != 2 {
+		t.Fatal("an unconfirmed notice was replayed")
+	}
+	shiftReservations(-2)
+	f.attentionFailure.Store(2)
+	sendAttention(f.proof, randomSecret(), "", http.StatusConflict)
+	sendAttention(f.proof, randomSecret(), "", http.StatusConflict)
+	if f.attentionCalls.Load() != 3 {
+		t.Fatal("revoked pairing sent another notice")
+	}
 	f.request("DELETE", path, f.proof, nil, http.StatusNoContent, nil)
 	f.request("GET", path+"/events", f.proof, nil, http.StatusConflict, nil)
 	enroll(enrollment, f.proof, http.StatusConflict)
 	f.db.Close()
 	f.request("GET", "/healthz", "", nil, http.StatusOK, nil)
 	f.request("GET", "/readyz", "", nil, http.StatusServiceUnavailable, nil)
+
 }

@@ -38,6 +38,7 @@ type fixture struct {
 	server, slack                                *httptest.Server
 	now                                          atomic.Int64
 	identityExchanges, installExchanges, dmCalls atomic.Int32
+	attentionCalls, attentionFailure             atomic.Int32
 	id, proof, appID                             string
 	db                                           *pgxpool.Pool
 	dsn                                          string
@@ -102,6 +103,23 @@ func newTestFixture(t *testing.T) *fixture {
 			default:
 				t.Error("missing installed bot authorization")
 				w.WriteHeader(http.StatusUnauthorized)
+			}
+		case "/api/chat.postMessage":
+			f.attentionCalls.Add(1)
+			if req.Method != http.MethodPost || req.Header.Get("Authorization") != "Bearer "+testBot ||
+				req.PostFormValue("channel") != testChannel || req.PostFormValue("mrkdwn") != "false" ||
+				!strings.Contains(req.PostFormValue("text"), "Goal 42") {
+				t.Error("Slack notice was not sent to the verified DM using the installed bot")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			switch f.attentionFailure.Load() {
+			case 1:
+				w.WriteHeader(http.StatusBadGateway)
+			case 2:
+				writeJSON(w, map[string]any{"ok": false, "error": "token_revoked"})
+			default:
+				writeJSON(w, map[string]any{"ok": true, "channel": testChannel})
 			}
 		default:
 			t.Errorf("unexpected Slack endpoint %s", req.URL.Path)
@@ -756,7 +774,7 @@ func (f *fixture) assertRetired() {
 	var scrubbed bool
 	err := f.db.QueryRow(context.Background(), `
 		SELECT revoked AND verified_workspace = '' AND verified_operator = '' AND installed_workspace = ''
-		    AND sealed_bot_token IS NULL AND dm_channel = '' AND NOT approval_pending
+		    AND sealed_bot_token IS NULL AND sealed_delivery_token IS NULL AND dm_channel = '' AND NOT approval_pending
 		    AND NOT EXISTS (
 		        SELECT 1 FROM slack_relay_oauth_flows f WHERE f.app_id = p.app_id AND f.pairing_id = p.id
 		    )

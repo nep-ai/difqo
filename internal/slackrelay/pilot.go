@@ -20,11 +20,13 @@ type PilotConfig struct {
 	Origin, AppID, ClientID, ClientSecret, SigningSecret string
 	WorkspaceID, OperatorID, EnrollmentToken             string
 	TokenKey                                             [32]byte
+	AttentionDelivery                                    bool
 }
 
 type pilotConfig struct {
 	workspace, operator string
 	enrollmentHash      [sha256.Size]byte
+	attentionDelivery   bool
 }
 
 // NewPilot pins all provider calls to Slack's public origin.
@@ -42,7 +44,7 @@ func newPilot(db *pgxpool.Pool, config PilotConfig, slackOrigin string) (http.Ha
 		return nil, errors.New("Slack pilot requires a workspace ID, operator ID, and 32-byte hex enrollment token")
 	}
 	pilot := &pilotConfig{workspace: config.WorkspaceID, operator: config.OperatorID,
-		enrollmentHash: sha256.Sum256([]byte(config.EnrollmentToken))}
+		enrollmentHash: sha256.Sum256([]byte(config.EnrollmentToken)), attentionDelivery: config.AttentionDelivery}
 	return newRelay(db, config.TokenKey, origin, slackOrigin, config.ClientID, config.ClientSecret, config.AppID, config.SigningSecret, time.Now, pilot)
 }
 
@@ -97,13 +99,14 @@ func (r *relay) enroll(w http.ResponseWriter, req *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// CheckSchema checks the three installed relay tables and the pilot migration.
+// CheckSchema verifies the installed relay schema.
 func CheckSchema(ctx context.Context, db *pgxpool.Pool) error {
 	_, err := db.Exec(ctx, `
-		SELECT p.pilot_scope, f.state_hash, e.goal
+		SELECT p.pilot_scope, p.sealed_delivery_token, f.state_hash, e.goal, n.notice_id
 		FROM slack_relay_pairings p
 		CROSS JOIN slack_relay_oauth_flows f
 		CROSS JOIN slack_relay_events e
+		CROSS JOIN slack_relay_attention_receipts n
 		LIMIT 0
 	`)
 	return err

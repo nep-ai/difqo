@@ -15,7 +15,7 @@ END $$;
 UPDATE slack_relay_pairings
 SET revoked = true, claimed = false, approval_pending = false,
     verified_workspace = '', verified_operator = '', installed_workspace = '',
-    dm_channel = '', sealed_bot_token = NULL
+    dm_channel = '', sealed_bot_token = NULL, sealed_delivery_token = NULL
 WHERE app_id = current_setting('difqo.pilot_app')
     AND pilot_scope = current_setting('difqo.pilot_scope')
     AND NOT revoked;
@@ -33,4 +33,9 @@ WHERE e.app_id = p.app_id AND e.pairing_id = p.id
     AND p.app_id = current_setting('difqo.pilot_app')
     AND p.pilot_scope = current_setting('difqo.pilot_scope')
     AND e.goal IS NOT NULL;
+DELETE FROM slack_relay_attention_receipts n
+USING slack_relay_pairings p
+WHERE n.app_id = p.app_id AND n.pairing_id = p.id
+    AND p.app_id = current_setting('difqo.pilot_app')
+    AND p.pilot_scope = current_setting('difqo.pilot_scope');
 COMMIT;

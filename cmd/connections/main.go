@@ -111,15 +111,16 @@ func slackPilot(ctx context.Context) (http.Handler, *pgxpool.Pool, error) {
 		return nil, nil, errors.New("invalid relay database configuration")
 	}
 	provider, err := slackrelay.NewPilot(db, slackrelay.PilotConfig{
-		Origin:          os.Getenv("DIFQO_CONNECTIONS_ORIGIN"),
-		AppID:           os.Getenv("DIFQO_SLACK_APP_ID"),
-		ClientID:        os.Getenv("DIFQO_SLACK_CLIENT_ID"),
-		ClientSecret:    os.Getenv("DIFQO_SLACK_CLIENT_SECRET"),
-		SigningSecret:   os.Getenv("DIFQO_SLACK_SIGNING_SECRET"),
-		WorkspaceID:     os.Getenv("DIFQO_SLACK_WORKSPACE_ID"),
-		OperatorID:      os.Getenv("DIFQO_SLACK_OPERATOR_ID"),
-		EnrollmentToken: os.Getenv("DIFQO_SLACK_ENROLLMENT_TOKEN"),
-		TokenKey:        [32]byte(key),
+		Origin:            os.Getenv("DIFQO_CONNECTIONS_ORIGIN"),
+		AppID:             os.Getenv("DIFQO_SLACK_APP_ID"),
+		ClientID:          os.Getenv("DIFQO_SLACK_CLIENT_ID"),
+		ClientSecret:      os.Getenv("DIFQO_SLACK_CLIENT_SECRET"),
+		SigningSecret:     os.Getenv("DIFQO_SLACK_SIGNING_SECRET"),
+		WorkspaceID:       os.Getenv("DIFQO_SLACK_WORKSPACE_ID"),
+		OperatorID:        os.Getenv("DIFQO_SLACK_OPERATOR_ID"),
+		EnrollmentToken:   os.Getenv("DIFQO_SLACK_ENROLLMENT_TOKEN"),
+		TokenKey:          [32]byte(key),
+		AttentionDelivery: os.Getenv("DIFQO_SLACK_ATTENTION_DELIVERY") == "1",
 	})
 	if err != nil {
 		db.Close()
