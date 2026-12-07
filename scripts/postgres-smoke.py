@@ -534,6 +534,9 @@ with TemporaryDirectory(prefix='difqo-smoke-') as scratch:
             server.wait(timeout=5)
             server = start()
             assert api(review_path) == (200, approved)
+            status, recent = api('/tasks')
+            assert status == 200
+            assert next(goal for goal in recent if goal['id'] == executed['id'])['patch_approved']
             assert run('git', '-C', fixture, 'rev-parse', 'HEAD') == current_head
             assert run('git', '-C', fixture, 'status', '--porcelain') == original_status
             assert greeting.read_text() == 'unsaved source change\n'

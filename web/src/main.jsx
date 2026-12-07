@@ -335,12 +335,12 @@ const independentReviewLabels = {
   attention: 'Independent review needs attention',
 }
 
-function ProjectFile({ goal, openSetup }) {
+function ProjectFile({ goal, openSetup, showAnchor = true }) {
   const result = goal.attempt?.result
   const completed = goal.status === 'completed'
   const failed = completed && result?.exit_code !== 0
   const status = failed ? 'Run failed' : statuses[goal.status] ?? goal.status
-  return <section className="attachment" id={'goal-' + goal.id} aria-label={'Goal ' + goal.id}>
+  return <section className="attachment" id={showAnchor ? 'goal-' + goal.id : undefined} aria-label={'Goal ' + goal.id}>
     <div className="project-file-meta"><span>Project file</span><span>Goal {goal.id}</span></div>
     <div className="attachment-title">
       <h2>{goal.goal}</h2>
@@ -377,6 +377,69 @@ function ProjectFile({ goal, openSetup }) {
       <Evidence id={goal.id} file="check.log" label="View logs" />
       {failed && <Evidence id={goal.id} file="execution.log" label="View execution diagnostic" />}
     </details>}
+  </section>
+}
+
+function attentionReason(goal) {
+  if (goal.status === 'blocked') return 'Reconnect the worker'
+  if (goal.status === 'exhausted') return 'Check the worker before retrying'
+  if (goal.status !== 'completed') return null
+  const result = goal.attempt?.result
+  if (!result || goal.patch_approved) return null
+  if (result.exit_code !== 0) return 'Inspect the failed run'
+  switch (goal.independent_review?.state) {
+    case 'queued':
+    case 'running':
+      return null
+    case 'attention':
+      return 'Inspect the interrupted review'
+    case 'findings':
+      return 'Decide how to address the review findings'
+    default:
+      return result.snapshot ? 'Review the checked changes' : null
+  }
+}
+
+function NeedsYou({ goals, connection, openSetup }) {
+  const [selected, setSelected] = useState(null)
+  const dialog = useRef(null)
+  const summary = useRef(null)
+  const items = goals.slice().reverse().flatMap(goal => {
+    const reason = attentionReason(goal)
+    return reason ? [{ goal, reason }] : []
+  })
+  const current = selected && (goals.find(goal => goal.id === selected.id) ?? selected)
+
+  function inspect(goal) {
+    setSelected(goal)
+    dialog.current.showModal()
+  }
+
+  return <section className="needs-you" aria-label="Needs you">
+    <details>
+      <summary ref={summary}>Needs you <span className="badge" aria-live="polite">{items.length}</span></summary>
+      {connection !== 'ready' && <p role="status">Waiting for an update from the local service.</p>}
+      {connection === 'ready' && !items.length && <p>No recent goals need your attention.</p>}
+      {!!items.length && <ul>
+        {items.map(({ goal, reason }) => <li key={goal.id}>
+          <p>{goal.chief_project?.name ?? goal.specialist_run?.project?.name ?? 'General'} · {reason}</p>
+          <button type="button" className="subtle" onClick={() => inspect(goal)}>{goal.goal}</button>
+        </li>)}
+      </ul>}
+    </details>
+    <dialog ref={dialog} className="needs-you-dialog" aria-labelledby="attention-title" onClose={() => {
+      setSelected(null)
+      summary.current?.focus()
+    }}>
+      <div className="actions">
+        <h2 id="attention-title">Goal details</h2>
+        <button type="button" onClick={() => dialog.current.close()}>Close</button>
+      </div>
+      {current && <ProjectFile goal={current} showAnchor={false} openSetup={() => {
+        dialog.current.close()
+        openSetup()
+      }} />}
+    </dialog>
   </section>
 }
 
@@ -921,6 +984,7 @@ function App() {
       </div>
     </header>
     {connection === 'offline' && <p className="connection-note" role="status">Couldn’t reach the local service. Check that Difqo and PostgreSQL are running. This page reconnects automatically.</p>}
+    <NeedsYou goals={goals} connection={connection} openSetup={openSetup} />
     <Chat goals={scope ? goals.filter(goal => goal.chief_project?.id === scope.id && goal.chief_project.binding === scope.binding) : goals}
       scope={scope} scopeUnavailable={scopeUnavailable} selectScope={selectScope} chiefTurns={chiefTurns} chiefAvailable={chiefAvailable} connection={connection} submit={submit} addTask={addTask} setupDialog={setupDialog}
       setupOpen={setupOpen} openSetup={openSetup} closeSetup={() => setSetupOpen(false)} />

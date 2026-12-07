@@ -14,16 +14,17 @@ const (
 )
 
 type Task struct {
-	ID           int64              `json:"id"`
-	CreatedAt    time.Time          `json:"created_at"`
-	Goal         string             `json:"goal"`
-	Status       string             `json:"status"`
-	Decision     *Decision          `json:"decision,omitempty"`
-	ChiefReview  *ChiefReview       `json:"independent_review,omitempty"`
-	ChiefProject *SpecialistProject `json:"chief_project,omitempty"`
-	Run          *SpecialistRun     `json:"specialist_run,omitempty"`
-	Attempt      *Attempt           `json:"attempt,omitempty"`
-	Attachments  []Attachment       `json:"attachments,omitempty"`
+	ID            int64              `json:"id"`
+	CreatedAt     time.Time          `json:"created_at"`
+	Goal          string             `json:"goal"`
+	Status        string             `json:"status"`
+	Decision      *Decision          `json:"decision,omitempty"`
+	PatchApproved bool               `json:"patch_approved,omitempty"`
+	ChiefReview   *ChiefReview       `json:"independent_review,omitempty"`
+	ChiefProject  *SpecialistProject `json:"chief_project,omitempty"`
+	Run           *SpecialistRun     `json:"specialist_run,omitempty"`
+	Attempt       *Attempt           `json:"attempt,omitempty"`
+	Attachments   []Attachment       `json:"attachments,omitempty"`
 }
 
 type Attachment struct {
@@ -114,7 +115,8 @@ const taskQuery = `
 			a.id, a.attempt_number, a.lease_expires_at, a.completed_at, a.exit_code, a.output, a.blocked, a.artifacts, a.snapshot, d.id, d.body, ` + runMetadata + `,
 			t.attachment_metadata, (SELECT project FROM chief_project_jobs WHERE task_id = t.id),
 			(SELECT jsonb_build_object('candidate', r.candidate, 'state', r.state, 'summary', r.summary)
-			 FROM chief_local_reviews r WHERE r.attempt_id = a.id)
+			 FROM chief_local_reviews r WHERE r.attempt_id = a.id),
+			EXISTS (SELECT 1 FROM patch_approvals p WHERE p.attempt_id = a.id)
 		FROM tasks t LEFT JOIN project_decisions d ON d.id = t.decision_id LEFT JOIN LATERAL (
 			SELECT id, attempt_number, lease_expires_at, completed_at, exit_code, output, blocked, artifacts, snapshot
 			FROM attempts WHERE task_id = t.id ORDER BY attempt_number DESC LIMIT 1
@@ -156,7 +158,7 @@ func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var snapshot, run, attachments, chiefProject, chiefReview []byte
 	err := row.Scan(
 		&task.ID, &task.Goal, &task.CreatedAt, &task.Status, &attemptID, &number, &leaseExpiresAt,
-		&attempt.CompletedAt, &exitCode, &output, &blocked, &artifacts, &snapshot, &decisionID, &decisionBody, &run, &attachments, &chiefProject, &chiefReview)
+		&attempt.CompletedAt, &exitCode, &output, &blocked, &artifacts, &snapshot, &decisionID, &decisionBody, &run, &attachments, &chiefProject, &chiefReview, &task.PatchApproved)
 	if err == nil && decisionID != nil {
 		task.Decision = &Decision{ID: *decisionID, Body: *decisionBody}
 	}
