@@ -11,25 +11,34 @@ import (
 const ChatLease = 3 * time.Minute
 
 var ErrChatBusy = errors.New("Chief of Staff is still responding")
+var ErrChatScope = errors.New("This message was already submitted in another project")
 
 type ChiefAnswer struct {
 	Reply string `json:"reply"`
 	Goal  string `json:"proposed_goal"`
 }
 
-type ChatTurn struct {
-	ID          int64        `json:"id,omitempty"`
-	CreatedAt   time.Time    `json:"created_at"`
-	Text        string       `json:"text"`
-	Attachments []Attachment `json:"attachments,omitempty"`
-	State       string       `json:"state,omitempty"`
-	Reply       string       `json:"reply,omitempty"`
-	Proposal    string       `json:"proposed_goal,omitempty"`
-	JobID       int64        `json:"job_id,omitempty"`
-	Problem     string       `json:"problem,omitempty"`
+type ChiefScope struct {
+	ProjectID string `json:"project_id,omitempty"`
+	Binding   string `json:"project_binding,omitempty"`
 }
 
-const chatView = `id, message, created_at, attachment_metadata,
+type ChatTurn struct {
+	ChiefScope
+	Profile     *ChiefProfile `json:"-"`
+	ProjectName string        `json:"-"`
+	ID          int64         `json:"id,omitempty"`
+	CreatedAt   time.Time     `json:"created_at"`
+	Text        string        `json:"text"`
+	Attachments []Attachment  `json:"attachments,omitempty"`
+	State       string        `json:"state,omitempty"`
+	Reply       string        `json:"reply,omitempty"`
+	Proposal    string        `json:"proposed_goal,omitempty"`
+	JobID       int64         `json:"job_id,omitempty"`
+	Problem     string        `json:"problem,omitempty"`
+}
+
+const chatView = `project_id, project_binding, id, message, created_at, attachment_metadata,
 	CASE WHEN state = 'running' AND expires_at <= clock_timestamp() THEN 'attention' ELSE state END,
 	reply, CASE WHEN state = 'running' AND expires_at <= clock_timestamp()
 	THEN 'The local conversation was interrupted. You can send the message again.' ELSE problem END, COALESCE(proposed_goal, ''),
@@ -38,15 +47,16 @@ const chatView = `id, message, created_at, attachment_metadata,
 func scanChat(row interface{ Scan(...any) error }) (ChatTurn, error) {
 	var turn ChatTurn
 	var raw []byte
-	err := row.Scan(&turn.ID, &turn.Text, &turn.CreatedAt, &raw, &turn.State, &turn.Reply, &turn.Problem, &turn.Proposal, &turn.JobID)
+	err := row.Scan(&turn.ProjectID, &turn.Binding, &turn.ID, &turn.Text, &turn.CreatedAt, &raw, &turn.State, &turn.Reply, &turn.Problem, &turn.Proposal, &turn.JobID)
 	if err == nil && len(raw) > 0 {
 		err = json.Unmarshal(raw, &turn.Attachments)
 	}
 	return turn, err
 }
 
-func (s Tasks) ChiefTurns(ctx context.Context) ([]ChatTurn, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+chatView+` FROM chief_conversation_turns ORDER BY id DESC LIMIT 100`)
+func (s Tasks) ChiefTurns(ctx context.Context, scope ChiefScope) ([]ChatTurn, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+chatView+` FROM chief_conversation_turns
+		WHERE project_id = $1 AND project_binding = $2 ORDER BY id DESC LIMIT 100`, scope.ProjectID, scope.Binding)
 	if err != nil {
 		return nil, err
 	}
@@ -86,6 +96,9 @@ func (s Tasks) StartChiefTurn(ctx context.Context, requestID string, message Cha
 	}
 	saved, err := scanChat(tx.QueryRowContext(ctx, `SELECT `+chatView+` FROM chief_conversation_turns WHERE request_id = $1`, requestID))
 	if err == nil {
+		if saved.ChiefScope != message.ChiefScope {
+			return ChatTurn{}, false, ErrChatScope
+		}
 		return saved, false, tx.Commit()
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
@@ -104,9 +117,9 @@ func (s Tasks) StartChiefTurn(ctx context.Context, requestID string, message Cha
 		return ChatTurn{}, false, ErrChatBusy
 	}
 	saved, err = scanChat(tx.QueryRowContext(ctx, `INSERT INTO chief_conversation_turns
-		(request_id, message, attachment_metadata, attachments, state, expires_at)
-		VALUES ($1, $2, $3, $4, 'running', clock_timestamp() + make_interval(secs => $5)) RETURNING `+chatView,
-		requestID, message.Text, metadata, payload, int(ChatLease.Seconds())))
+		(request_id, message, attachment_metadata, attachments, state, expires_at, project_id, project_binding)
+		VALUES ($1, $2, $3, $4, 'running', clock_timestamp() + make_interval(secs => $5), $6, $7) RETURNING `+chatView,
+		requestID, message.Text, metadata, payload, int(ChatLease.Seconds()), message.ProjectID, message.Binding))
 	if err != nil {
 		return ChatTurn{}, false, err
 	}

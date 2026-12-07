@@ -8,8 +8,9 @@ import (
 )
 
 type chiefProjectEntry struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Binding string `json:"binding,omitempty"`
 }
 
 func registerChiefProjects(router *http.ServeMux, tasks store.Tasks, projects func() []store.SpecialistProject, add func(string, string, string) (store.SpecialistProject, error)) {
@@ -19,7 +20,7 @@ func registerChiefProjects(router *http.ServeMux, tasks store.Tasks, projects fu
 		profiles := []chiefProjectEntry{}
 		for _, project := range projects() {
 			if project.Binding != "" {
-				profiles = append(profiles, chiefProjectEntry{ID: project.ID, Name: project.Name})
+				profiles = append(profiles, chiefProjectEntry{ID: project.ID, Name: project.Name, Binding: project.Binding})
 			}
 			if project.ExecutionBinding != "" {
 				list = append(list, chiefProjectEntry{ID: project.ID, Name: project.Name})
@@ -50,7 +51,7 @@ func registerChiefProjects(router *http.ServeMux, tasks store.Tasks, projects fu
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		writeJSON(w, http.StatusCreated, chiefProjectEntry{ID: project.ID, Name: project.Name})
+		writeJSON(w, http.StatusCreated, chiefProjectEntry{ID: project.ID, Name: project.Name, Binding: project.Binding})
 	})
 	router.HandleFunc("POST /chief/conversation/{id}/project", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := readID(w, r)

@@ -80,8 +80,11 @@ queue another independent review.
 Open **Project tools → Project profiles** and select a registered project.
 Record what you own, what Chief of Staff can handle, and when it should ask you.
 The profile is stored in the local database under the project binding. It can be
-edited or cleared from the same form. These fields are planning notes. The
-coding flow still uses the existing project confirmation and execution policy.
+edited or cleared from the same form. Select a project in the **Conversation**
+picker to send its profile and recent project-specific messages to Codex using
+your ChatGPT sign-in. Use **General** for earlier unscoped chat. A coding proposal
+made in a project must be confirmed for that project. Profile text cannot
+authorize execution or change the project check.
 
 ### Connect the staging integrations
 

@@ -173,6 +173,8 @@ dialog p { margin: 9px 0 15px; }
 
 .sample-actions { margin-top: 10px; }
 
+.conversation-project { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+.conversation-project select { max-width: 100%; font: inherit; }
 .chat-tools { align-self: flex-end; margin: 12px 0 0; font-size: 13px; }
 .compose-actions { display: flex; align-items: center; justify-content: space-between; }
 .compose-files, .sent-files { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
