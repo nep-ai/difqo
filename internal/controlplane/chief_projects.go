@@ -15,6 +15,7 @@ type chiefProjectEntry struct {
 
 func registerChiefProjects(router *http.ServeMux, tasks store.Tasks, projects func() []store.SpecialistProject, add func(string, string, string) (store.SpecialistProject, error)) {
 	registerChiefProfiles(router, tasks, projects)
+	registerChiefMilestones(router, tasks, projects)
 	router.HandleFunc("GET /chief/projects", func(w http.ResponseWriter, _ *http.Request) {
 		list := []chiefProjectEntry{}
 		profiles := []chiefProjectEntry{}

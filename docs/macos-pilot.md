@@ -86,6 +86,13 @@ your ChatGPT sign-in. Use **General** for earlier unscoped chat. A coding propos
 made in a project must be confirmed for that project. Profile text cannot
 authorize execution or change the project check.
 
+### Track a milestone
+
+Select a project in **Conversation**, expand **Milestones**, and select **Add
+milestone**. Give it a title, a status, and its next action. After you save it,
+you can see when it last changed and edit it in the same project. The milestone
+and its updates are stored in the local database.
+
 ### Find work that needs you
 
 Open **Needs you** to see recent goals that need recovery, a decision on review
