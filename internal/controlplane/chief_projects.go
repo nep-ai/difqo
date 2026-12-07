@@ -57,15 +57,16 @@ func registerChiefProjects(router *http.ServeMux, tasks store.Tasks, projects fu
 	router.HandleFunc("POST /chief/conversation/{id}/project", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := readID(w, r)
 		var input struct {
-			ProjectID string `json:"project_id"`
+			ProjectID   string `json:"project_id"`
+			MilestoneID int64  `json:"milestone_id,omitempty"`
 		}
 		if !ok || !decode(w, r, &input) {
 			return
 		}
 		for _, project := range projects() {
 			if project.ID == input.ProjectID && project.ExecutionBinding != "" {
-				task, err := tasks.ConfirmChiefProject(r.Context(), id, project)
-				if errors.Is(err, store.ErrChiefProjectConflict) {
+				task, err := tasks.ConfirmChiefProject(r.Context(), id, project, input.MilestoneID)
+				if errors.Is(err, store.ErrChiefProjectConflict) || errors.Is(err, store.ErrChiefMilestoneConflict) {
 					http.Error(w, err.Error(), http.StatusConflict)
 					return
 				}
