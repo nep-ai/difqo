@@ -37,6 +37,7 @@ flowchart LR
     Browser -->|"Register a checkout and trusted check, then confirm the project"| Server
     Server -->|"Pin project binding and saved decision in the coding queue"| Postgres
     LaunchAgent -->|"Run a bounded local coding queue for confirmed goals"| Worker
+    Server -->|"Record current attention items for confirmed coding runs"| Postgres
     Worker -->|"Lease independent review of the checked candidate"| Postgres
     Worker -->|"Review digest-verified diff in a separate Codex turn"| ChiefRuntime
     Browser -->|"Sign in with ChatGPT, link Slack, or connect and sync GitHub"| Server
@@ -121,7 +122,9 @@ general conversation retains earlier unscoped turns. See
 [ADR 0016](adr/0016-project-scoped-chief-conversation.md). Chief of Staff can ask about files sent on their own. The
 existing coding goal action in Project tools uses task intake. The browser mixes
 saved conversation turns and coding goals by creation time, polls for state
-changes, and expands available worker artifacts in a project file.
+changes, and expands available worker artifacts in a project file. The
+installed service also records open attention reasons for confirmed coding runs
+without a browser connection. See [ADR 0017](adr/0017-local-chief-attention.md).
 The project file links to patch review. Goals capture the latest saved
 decision revision at submission. For a captured patch, the review shows that
 decision, the original base, the checked candidate, the patch digest, and the

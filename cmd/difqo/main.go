@@ -265,6 +265,7 @@ func run(args []string) error {
 	if managedSetup != "" {
 		workerCtx, stopWorker := context.WithCancel(context.Background())
 		defer stopWorker()
+		go worker.RunChiefAttention(workerCtx, tasks)
 		go worker.RunChiefQueue(workerCtx, tasks, catalog.list, chiefOptions, func(project store.SpecialistProject) bool {
 			checkout, binding, err := resolveBinding(project.Checkout, project.Version)
 			return err == nil && checkout == project.Checkout && binding == project.Binding
