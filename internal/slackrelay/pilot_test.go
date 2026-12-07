@@ -106,6 +106,17 @@ func TestHostedSlackPilot(t *testing.T) {
 	if f.attentionCalls.Load() != 1 {
 		t.Fatal("duplicate notice was sent to Slack")
 	}
+	shiftReservations := func(seconds int) {
+		t.Helper()
+		if _, err := f.db.Exec(t.Context(), `
+			UPDATE slack_relay_attention_receipts
+			SET reserved_at = clock_timestamp() + make_interval(secs => $3::integer)
+			WHERE app_id = $1 AND pairing_id = $2`, f.appID, f.id, seconds); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Keep the fixture inside the rate-limit window even on a delayed runner.
+	shiftReservations(3600)
 	sendAttention(f.proof, randomSecret(), "", http.StatusTooManyRequests)
 
 	unlinked := event
@@ -123,14 +134,8 @@ func TestHostedSlackPilot(t *testing.T) {
 		t.Fatalf("unexpected pilot delivery: %+v", batch)
 	}
 	f.request("PUT", path+"/events/"+event.EventID, f.proof, nil, http.StatusNoContent, nil)
-	expireRateLimit := func() {
-		t.Helper()
-		if _, err := f.db.Exec(t.Context(), `UPDATE slack_relay_attention_receipts SET reserved_at = clock_timestamp() - interval '2 seconds'
-			WHERE app_id = $1 AND pairing_id = $2`, f.appID, f.id); err != nil {
-			t.Fatal(err)
-		}
-	}
-	expireRateLimit()
+
+	shiftReservations(-2)
 	f.attentionFailure.Store(1)
 	uncertain := randomSecret()
 	sendAttention(f.proof, uncertain, "", http.StatusAccepted)
@@ -138,7 +143,7 @@ func TestHostedSlackPilot(t *testing.T) {
 	if f.attentionCalls.Load() != 2 {
 		t.Fatal("an unconfirmed notice was replayed")
 	}
-	expireRateLimit()
+	shiftReservations(-2)
 	f.attentionFailure.Store(2)
 	sendAttention(f.proof, randomSecret(), "", http.StatusConflict)
 	sendAttention(f.proof, randomSecret(), "", http.StatusConflict)
