@@ -8,6 +8,11 @@ import (
 	"github.com/nep-ai/difqo/internal/store"
 )
 
+type chiefProfileDocument struct {
+	store.ChiefProfile
+	Binding string `json:"binding"`
+}
+
 func registerChiefProfiles(router *http.ServeMux, tasks store.Tasks, projects func() []store.SpecialistProject) {
 	handle := func(w http.ResponseWriter, r *http.Request) {
 		for _, project := range projects() {
@@ -15,17 +20,26 @@ func registerChiefProfiles(router *http.ServeMux, tasks store.Tasks, projects fu
 				continue
 			}
 			w.Header().Set("Cache-Control", "no-store")
-			if r.Method == http.MethodGet {
+			if r.Method != http.MethodPut {
 				profile, err := tasks.ChiefProfile(r.Context(), project)
 				if err != nil {
 					storeError(w, err)
 					return
 				}
-				writeJSON(w, http.StatusOK, profile)
+				if r.Method == http.MethodHead {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusOK)
+					return
+				}
+				writeJSON(w, http.StatusOK, chiefProfileDocument{ChiefProfile: profile, Binding: project.Binding})
 				return
 			}
-			var profile store.ChiefProfile
+			var profile chiefProfileDocument
 			if !decode(w, r, &profile) {
+				return
+			}
+			if profile.Binding != project.Binding {
+				http.Error(w, "The project binding changed. Copy your draft before reloading this profile.", http.StatusConflict)
 				return
 			}
 			for _, field := range []*string{&profile.Responsibilities, &profile.Delegation, &profile.Escalation} {
@@ -35,7 +49,7 @@ func registerChiefProfiles(router *http.ServeMux, tasks store.Tasks, projects fu
 					return
 				}
 			}
-			if err := tasks.SaveChiefProfile(r.Context(), project, profile); err != nil {
+			if err := tasks.SaveChiefProfile(r.Context(), project, profile.ChiefProfile); err != nil {
 				storeError(w, err)
 				return
 			}

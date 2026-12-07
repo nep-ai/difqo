@@ -42,13 +42,13 @@ func TestChiefProfilesStayWithProjectBinding(t *testing.T) {
 		if res.Code != status {
 			t.Fatalf("%s %s returned %d, want %d: %s", method, project, res.Code, status, res.Body)
 		}
-		var profile store.ChiefProfile
-		if res.Code == http.StatusOK {
+		var profile chiefProfileDocument
+		if res.Code == http.StatusOK && method != http.MethodHead {
 			if err := json.Unmarshal(res.Body.Bytes(), &profile); err != nil {
 				t.Fatal(err)
 			}
 		}
-		return profile
+		return profile.ChiefProfile
 	}
 	empty := store.ChiefProfile{}
 	if got := call(http.MethodGet, "profile-work", "", http.StatusOK); got != empty {
@@ -57,11 +57,13 @@ func TestChiefProfilesStayWithProjectBinding(t *testing.T) {
 	want := store.ChiefProfile{
 		Responsibilities: "Own deploy decisions", Delegation: "Run checks", Escalation: "Ask before deploy",
 	}
-	if got := call(http.MethodPut, "profile-work", `{"responsibilities":" Own deploy decisions ","delegation":"Run checks","escalation":"Ask before deploy"}`, http.StatusOK); got != want {
+	if got := call(http.MethodPut, "profile-work", `{"binding":"first","responsibilities":" Own deploy decisions ","delegation":"Run checks","escalation":"Ask before deploy"}`, http.StatusOK); got != want {
 		t.Fatalf("saved %+v, want %+v", got, want)
 	}
 
 	router = newRouter()
+	call(http.MethodHead, "profile-work", "", http.StatusOK)
+	call(http.MethodHead, "profile-work", `{"binding":"first"}`, http.StatusOK)
 	if got := call(http.MethodGet, "profile-work", "", http.StatusOK); got != want {
 		t.Fatalf("reloaded %+v, want %+v", got, want)
 	}
@@ -69,12 +71,17 @@ func TestChiefProfilesStayWithProjectBinding(t *testing.T) {
 		t.Fatalf("another project inherited the profile: %+v", got)
 	}
 	call(http.MethodPut, "unknown", "{}", http.StatusNotFound)
-	call(http.MethodPut, "profile-work", `{"escalation":"\u0000"}`, http.StatusBadRequest)
+	call(http.MethodPut, "profile-work", `{"binding":"first","escalation":"\u0000"}`, http.StatusBadRequest)
 	if got := call(http.MethodGet, "profile-work", "", http.StatusOK); got != want {
 		t.Fatalf("invalid update replaced the saved profile: %+v", got)
 	}
 	projects[0].Binding = "changed"
 	if got := call(http.MethodGet, "profile-work", "", http.StatusOK); got != empty {
 		t.Fatalf("a different binding inherited the profile: %+v", got)
+	}
+	rebound := call(http.MethodPut, "profile-work", `{"binding":"changed","delegation":"Read status"}`, http.StatusOK)
+	call(http.MethodPut, "profile-work", `{"binding":"first","delegation":"stale draft"}`, http.StatusConflict)
+	if got := call(http.MethodGet, "profile-work", "", http.StatusOK); got != rebound {
+		t.Fatalf("stale draft replaced the updated binding profile: %+v", got)
 	}
 }

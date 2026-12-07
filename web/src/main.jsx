@@ -446,11 +446,10 @@ function AddProject({ onSaved }) {
   </>
 }
 
-function ProjectProfileForm({ project }) {
+function ProjectProfileForm({ project, saving, setSaving }) {
   const [profile, setProfile] = useState(null)
   const [retry, setRetry] = useState(0)
   const [error, setError] = useState('')
-  const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const endpoint = '/chief/projects/' + encodeURIComponent(project.id) + '/profile'
 
@@ -478,8 +477,9 @@ function ProjectProfileForm({ project }) {
       })
       setProfile(await response.json())
       setSaved(true)
-    } catch {
-      setError('Couldn’t save this profile. Try again.')
+    } catch (error) {
+      setError(error instanceof RequestError && error.status === 409
+        ? error.message : 'Couldn’t save this profile. Try again.')
     } finally {
       setSaving(false)
     }
@@ -510,6 +510,7 @@ function ProjectProfileForm({ project }) {
 
 function ProjectProfiles({ catalog }) {
   const [selected, setSelected] = useState('')
+  const [saving, setSaving] = useState(false)
   const project = catalog.profiles?.find(item => item.id === selected)
   return <details onToggle={event => {
     if (event.currentTarget.open && !catalog.profiles) catalog.load()
@@ -520,17 +521,17 @@ function ProjectProfiles({ catalog }) {
       : <p role="status">Loading projects…</p>)}
     {catalog.canAdd && <AddProject onSaved={saved => {
       catalog.onAdded(saved)
-      setSelected(saved.id)
+      setSelected(current => current || saved.id)
     }} />}
     {catalog.profiles?.length === 0 && !catalog.canAdd && <p>No registered projects.</p>}
     {catalog.profiles?.length > 0 && <div className="project-setup">
       <label htmlFor="profile-project">Project</label>
-      <select id="profile-project" value={selected} onChange={event => setSelected(event.target.value)}>
+      <select id="profile-project" value={selected} disabled={saving} onChange={event => setSelected(event.target.value)}>
         <option value="">Select a project</option>
         {catalog.profiles.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select>
     </div>}
-    {project && <ProjectProfileForm key={project.id} project={project} />}
+    {project && <ProjectProfileForm key={project.id} project={project} saving={saving} setSaving={setSaving} />}
   </details>
 }
 
