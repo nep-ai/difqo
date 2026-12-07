@@ -104,6 +104,11 @@ existing review actions. The list covers the same latest 100 goals as the local
 task history and updates as the service reports new state. Approved patches drop
 out of the list.
 
+Choose **Enable desktop alerts** in **Needs you** to receive browser
+notifications for new items while a Difqo tab is open. Opening a notification
+shows the goal and its evidence. The browser remembers previously alerted
+items across tabs and reloads. The in-app list is always available.
+
 ### Connect the staging integrations
 
 - In **Connections → Slack**, enter the Slack pilot enrollment code and

@@ -203,3 +203,4 @@ dialog p { margin: 9px 0 15px; }
 .project-milestones small { color: var(--muted); }
 .project-milestones .milestone-heading { margin-top: 0; }
 .milestone-status { display: grid; gap: 4px; }
+.needs-you summary + button { margin-top: 8px; }

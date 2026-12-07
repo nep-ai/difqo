@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/geist/wght.css'
 import '@fontsource/barlow-condensed/latin-600.css'
+import { useAttentionAlerts } from './attention-alerts.js'
 import { milestonePath, ProjectMilestones } from './milestones.jsx'
 import { Specialists } from './specialists.jsx'
 import { Connections, RunSample } from './connections.jsx'
@@ -405,20 +406,28 @@ function NeedsYou({ goals, connection, openSetup }) {
   const [selected, setSelected] = useState(null)
   const dialog = useRef(null)
   const summary = useRef(null)
-  const items = goals.slice().reverse().flatMap(goal => {
+  const items = useMemo(() => goals.slice().reverse().flatMap(goal => {
     const reason = attentionReason(goal)
     return reason ? [{ goal, reason }] : []
-  })
+  }), [goals])
   const current = selected && (goals.find(goal => goal.id === selected.id) ?? selected)
 
-  function inspect(goal) {
+  const inspect = useCallback(goal => {
+    const panel = dialog.current
+    if (!panel?.isConnected) return
     setSelected(goal)
-    dialog.current.showModal()
-  }
+    if (!panel.open) panel.showModal()
+  }, [])
+  const alerts = useAttentionAlerts(items, connection === 'ready', inspect)
 
   return <section className="needs-you" aria-label="Needs you">
     <details>
       <summary ref={summary}>Needs you <span className="badge" aria-live="polite">{items.length}</span></summary>
+      {alerts.available && <>
+        <button type="button" className="subtle" disabled={alerts.changing || (!alerts.enabled && connection !== 'ready')}
+          onClick={alerts.toggle}>{alerts.enabled ? 'Turn off desktop alerts' : 'Enable desktop alerts'}</button>
+        {alerts.error && <p role="status">{alerts.error}</p>}
+      </>}
       {connection !== 'ready' && <p role="status">Waiting for an update from the local service.</p>}
       {connection === 'ready' && !items.length && <p>No recent goals need your attention.</p>}
       {!!items.length && <ul>
