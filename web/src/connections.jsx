@@ -187,6 +187,7 @@ function Slack({ request, open }) {
         onClick={() => perform(view.attention_enabled ? 'disable_attention' : 'enable_attention')}>
         {view.attention_enabled ? 'Turn off Slack alerts' : 'Enable Slack alerts'}
       </button>
+      {view.attention_retrying && <p role="status">Slack alerts are delayed. Difqo will retry automatically. Open Needs you to see what’s waiting.</p>}
       {view.attention_unconfirmed && <p role="status">Slack did not confirm a delivery. Check the DM or open Needs you.</p>}
       {view.attention_unavailable && <p role="status">Slack alerts are paused. Reconnect through an attention-enabled relay.</p>}
     </>}

@@ -12,7 +12,10 @@ The local service starts at the current attention record and sends new open
 records using a stable ID. It persists progress with the pairing. Opt-out
 and disconnect serialize with the local send. A 202 advances progress while
 showing an unconfirmed-delivery status. A failed HTTP exchange retries with
-the same ID, relying on the relay's durable reservation.
+the same ID, relying on the relay's durable reservation. The local sender
+backs off independently of inbound goal polling and shows a retry status
+while delivery is pending. A relay with the POST route but no HEAD capability
+probe must be upgraded before a local operator can enable delivery.
 
 When the relay feature is enabled during pairing, preserve the bot token
 encrypted under the existing pairing and workspace scope. Disable the route

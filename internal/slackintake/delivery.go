@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/nep-ai/difqo/internal/store"
@@ -56,10 +57,17 @@ func (c *Connections) relayChange(ctx context.Context, method string, p *store.S
 	return relayChangeResult(res.StatusCode)
 }
 
-// Run polls the configured relay while the API server is running.
+// Run polls for inbound goals and delivers opted-in attention notices.
 func (c *Connections) Run(ctx context.Context) {
+	var loops sync.WaitGroup
+	loops.Go(func() { pollWithBackoff(ctx, c.syncAttention) })
+	pollWithBackoff(ctx, c.sync)
+	loops.Wait()
+}
+
+func pollWithBackoff(ctx context.Context, poll func(context.Context) error) {
 	for delay := time.Second; ctx.Err() == nil; {
-		err := c.sync(ctx)
+		err := poll(ctx)
 		timer := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
@@ -95,10 +103,7 @@ func (c *Connections) sync(ctx context.Context) error {
 		_, err := c.finishClaim(ctx, state)
 		return err
 	}
-	if err := c.receive(ctx, state); err != nil {
-		return err
-	}
-	return c.deliverAttention(ctx, state)
+	return c.receive(ctx, state)
 }
 
 func (c *Connections) receive(ctx context.Context, state store.SlackConnection) error {
