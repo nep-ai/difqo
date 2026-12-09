@@ -25,6 +25,7 @@ type Connections struct {
 }
 
 type ConnectionView struct {
+	AttentionRetrying    bool                `json:"attention_retrying,omitempty"`
 	AttentionEnabled     bool                `json:"attention_enabled,omitempty"`
 	AttentionUnconfirmed bool                `json:"attention_unconfirmed,omitempty"`
 	AttentionUnavailable bool                `json:"attention_unavailable,omitempty"`
@@ -50,6 +51,7 @@ func connectionView(s store.SlackConnection) ConnectionView {
 		v.State, v.PairingID, v.Workspace, v.Operator, v.Installed = p.State, p.ID, p.Workspace, p.Operator, p.Installed
 		if s.Mode == "official" {
 			v.AttentionEnabled = p.AttentionEnabled
+			v.AttentionRetrying = p.AttentionRetrying
 			v.AttentionUnconfirmed = p.AttentionUnconfirmed
 			v.AttentionUnavailable = p.AttentionUnavailable
 		}

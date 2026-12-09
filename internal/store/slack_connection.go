@@ -19,6 +19,7 @@ type SlackPairing struct {
 	Workspace            string    `json:"workspace,omitempty"`
 	Installed            string    `json:"installed,omitempty"`
 	RelayClaimed         bool      `json:"relay_claimed,omitempty"`
+	AttentionRetrying    bool      `json:"attention_retrying,omitempty"`
 	AttentionEnabled     bool      `json:"attention_enabled,omitempty"`
 	AttentionCursor      int64     `json:"attention_cursor,omitempty"`
 	AttentionUnconfirmed bool      `json:"attention_unconfirmed,omitempty"`

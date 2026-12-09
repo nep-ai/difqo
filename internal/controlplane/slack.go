@@ -17,7 +17,8 @@ func registerSlackConnection(router *http.ServeMux, connections *slackintake.Con
 		switch {
 		case errors.Is(err, slackintake.ErrEnrollmentCode):
 			http.Error(w, err.Error(), http.StatusBadRequest)
-		case errors.Is(err, store.ErrSlackTransition), errors.Is(err, slackintake.ErrAttentionUnavailable):
+		case errors.Is(err, store.ErrSlackTransition), errors.Is(err, slackintake.ErrAttentionUnavailable),
+			errors.Is(err, slackintake.ErrAttentionRelayUpgrade):
 			http.Error(w, err.Error(), http.StatusConflict)
 		case errors.Is(err, slackintake.ErrRelayUnavailable):
 			writeJSON(w, http.StatusBadGateway, view)

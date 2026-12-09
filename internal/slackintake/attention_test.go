@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/nep-ai/difqo/internal/store"
@@ -49,6 +50,9 @@ func TestAttentionOptInAndDelivery(t *testing.T) {
 	}
 	var mu sync.Mutex
 	var attempted []notice
+	var oldRelay atomic.Bool
+	oldRelay.Store(true)
+	var inboundPolls atomic.Int64
 	relay := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+proof {
 			t.Error("relay request did not use the active pairing proof")
@@ -57,8 +61,14 @@ func TestAttentionOptInAndDelivery(t *testing.T) {
 		}
 		switch r.Method + " " + r.URL.Path {
 		case "HEAD /pairings/" + id + "/attention":
+			if oldRelay.Load() {
+				w.Header().Set("Allow", "POST")
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
 			w.WriteHeader(http.StatusNoContent)
 		case "GET /pairings/" + id + "/events":
+			inboundPolls.Add(1)
 			json.NewEncoder(w).Encode(DeliveryBatch{Binding: binding, Events: []Delivery{}})
 		case "POST /pairings/" + id + "/attention":
 			var payload notice
@@ -104,37 +114,47 @@ func TestAttentionOptInAndDelivery(t *testing.T) {
 	if _, err := c.SetAttention(ctx, 99, id, true); !errors.Is(err, store.ErrSlackTransition) {
 		t.Fatalf("stale opt-in: %v", err)
 	}
+	if view, err := c.SetAttention(ctx, 100, id, true); !errors.Is(err, ErrAttentionRelayUpgrade) || view.AttentionEnabled {
+		t.Fatalf("old relay must give upgrade guidance without enabling alerts: %+v %v", view, err)
+	}
+	oldRelay.Store(false)
 	if view, err := c.SetAttention(ctx, 100, id, true); err != nil || !view.AttentionEnabled {
 		t.Fatalf("opt-in: %+v %v", view, err)
 	}
-	if err := c.sync(ctx); err != nil {
+	if err := c.syncAttention(ctx); err != nil {
 		t.Fatal(err)
 	}
 	next := seed("c0000000-0000-4000-8000-000000000002")
 	if err := tasks.RefreshChiefAttention(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.sync(ctx); !errors.Is(err, ErrRelayUnavailable) {
-		t.Fatalf("lost response: %v", err)
+	if err := c.syncAttention(ctx); !errors.Is(err, ErrRelayUnavailable) {
+		t.Fatalf("failed alert send: %v", err)
 	}
 	c = newConnection()
-	if err := c.sync(ctx); err != nil {
+	if view, err := c.Status(ctx); err != nil || view.State != "connected" || !view.AttentionRetrying || !view.AttentionEnabled || view.AttentionUnconfirmed {
+		t.Fatalf("outbound retry must be visible without marking Slack disconnected: %+v %v", view, err)
+	}
+	if err := c.sync(ctx); err != nil || inboundPolls.Load() != 1 {
+		t.Fatalf("inbound polling must still succeed: polls=%d err=%v", inboundPolls.Load(), err)
+	}
+	if err := c.syncAttention(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if view, err := c.Status(ctx); err != nil || !view.AttentionUnconfirmed {
+	if view, err := c.Status(ctx); err != nil || !view.AttentionUnconfirmed || view.AttentionRetrying {
 		t.Fatalf("ambiguous result must be visible: %+v %v", view, err)
 	}
-	if err := c.sync(ctx); err != nil {
+	if err := c.syncAttention(ctx); err != nil {
 		t.Fatal(err)
 	}
 	delivered := seed("c0000000-0000-4000-8000-000000000003")
 	if err := tasks.RefreshChiefAttention(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.sync(ctx); err != nil {
+	if err := c.syncAttention(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.sync(ctx); err != nil {
+	if err := c.syncAttention(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.SetAttention(ctx, 100, id, false); err != nil {
@@ -144,7 +164,7 @@ func TestAttentionOptInAndDelivery(t *testing.T) {
 	if err := tasks.RefreshChiefAttention(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.sync(ctx); err != nil {
+	if err := c.syncAttention(ctx); err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()
